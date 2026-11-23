@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nzgrocery"
+version = "0.1.0"
+description = "NZ grocery price analysis: collection, features and basket pricing"
+requires-python = ">=3.10"
+dependencies = ["duckdb>=1.1", "brotli", "pyarrow", "pandas>=2.0", "tabulate"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+app = ["gradio"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

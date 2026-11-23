@@ -1,0 +1,22 @@
+# Data never goes into the repository
+grocery_project/
+data/
+raw/
+processed/
+discovery/
+*.duckdb
+*.duckdb.br
+*.parquet
+*.csv
+
+# Secrets
+.env
+*.key
+secrets.*
+
+# Python
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
