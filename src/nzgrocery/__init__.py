@@ -10,4 +10,4 @@ Layers (see ARCHITECTURE.md):
 
 Rule: nothing in this package draws a user interface. Apps import from here.
 """
-__version__ = "0.1.0"
+__version__ = "0.2.0"
