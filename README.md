@@ -15,7 +15,7 @@ nz-grocery/
 │   ├── features/           pack sizes, unit prices, tags, brands
 │   ├── discovery/          exploring what's in the data
 │   ├── pricing/            basket rules shared by every app
-│   ├── analysis/           day-to-day changes, staples list, price changes table (spells)
+│   ├── analysis/           day-to-day changes, staples, price changes table, special reality check
 │   ├── api/                (later) web API for phone apps
 │   └── utils/              downloads and file helpers
 ├── notebooks/              thin notebooks that call the library

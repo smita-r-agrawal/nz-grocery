@@ -153,6 +153,47 @@ Reading tips:
 
 ---
 
+## Special reality check (`specials_check`)
+
+**One row = one price drop**: a stretch of days priced below the stretch before it, for one product in one store.
+Each drop is compared with the price just before it and with the product's **usual price**.
+
+Where: detail in `processed/specials_check/<name>.parquet`; summary tables and `report.md` in
+`analysis/specials_check/<name>/`. Built by: `nzgrocery.analysis.specials_check` (notebook 06, step 5).
+
+Settings (agreed 28 Nov 2026; change in `specials_check.py` and note it here):
+
+| Setting | Value | Why |
+|---|---|---|
+| Usual-price window: produce | 6 weeks | Prices follow the seasons |
+| Usual-price window: meat, bakery, dairy & eggs | 8 weeks | Short shelf life, but prices move in steps |
+| Usual-price window: plant-based milk and everything else | 13 weeks | Long-life goods, slow-moving prices |
+| "About its usual price" | within ±5% | A change under 5% doesn't really hurt (Smita's call) |
+| "A rise before" | in the 4 weeks before, more than 5% above usual | Every window is longer than 4 weeks, so a recent rise can't become "usual" |
+| Enough history | at least half the window recorded | Otherwise: "not enough history" |
+
+| Column | Meaning |
+|---|---|
+| `price_cent`, `valid_from`, `valid_to`, `days_long` | The drop: its price and when it ran (from the price changes table). |
+| `prev_price_cent`, `next_price_cent` | The price just before and just after the drop. |
+| `window_days` | The usual-price window used for this product (from its aisle or group). |
+| `usual_price_cent` | Days-weighted median of the prices charged during the window before the drop. |
+| `window_days_with_price` | How many days of that window had a recorded price. |
+| `saving_vs_before_pct` | Saving compared with the price just before (what a "was" label would usually show). |
+| `real_saving_pct` | Saving compared with the usual price. |
+| `label` | below its usual price / about its usual price / above its usual price / not enough history. |
+| `rise_before`, `rise_above_usual_pct`, `rise_before_on` | Whether, by how much, and when the price went more than 5% above usual in the 4 weeks before. Returning to normal after an earlier special doesn't count. |
+| `afterwards` | back to the price before / higher than before / lower than before / still on / not seen after. |
+| plus product and store labels | As in the price changes table. |
+
+Reading it:
+- **Which price is in the history matters.** If the history follows the regular price only, specials don't show up as
+  drops, and this check only sees regular-price cuts. Notebook 06 step 4a tells us; record the answer here.
+- **Describe, don't accuse.** "Dropped 17% from the week before, about the same as its usual price" is a fact.
+  Why it happened isn't in the data, and a rise before a drop can have ordinary causes (e.g. a supplier increase).
+
+---
+
 ## Daily snapshot (`processed/daily_prices/snapshot_date=YYYY-MM-DD/prices.parquet`)
 
 **One row = one product in one store on one day**, exactly as grocer.nz showed it, plus `snapshot_date` and
