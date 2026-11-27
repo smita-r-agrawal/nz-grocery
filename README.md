@@ -15,16 +15,20 @@ nz-grocery/
 │   ├── features/           pack sizes, unit prices, tags, brands
 │   ├── discovery/          exploring what's in the data
 │   ├── pricing/            basket rules shared by every app
+│   ├── analysis/           day-to-day changes, staples list, price changes table (spells)
 │   ├── api/                (later) web API for phone apps
 │   └── utils/              downloads and file helpers
 ├── notebooks/              thin notebooks that call the library
 │   ├── 01_daily_snapshot.ipynb
 │   ├── 02_feature_discovery.ipynb
 │   ├── 03_basket_demo.ipynb
-│   └── 04_pull_from_robot.ipynb
+│   ├── 04_pull_from_robot.ipynb
+│   ├── 05_compare_days.ipynb
+│   └── 06_staples_history.ipynb
 ├── apps/
 │   ├── gradio_app/         (later) the web app
 │   └── mobile/             (later) notes for the phone app
+├── docs/data_dictionary.md what every table and column means
 ├── tests/                  automatic checks: run `pytest`
 ├── pyproject.toml
 └── ARCHITECTURE.md

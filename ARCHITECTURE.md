@@ -17,6 +17,7 @@ The goal is simple: **write each rule once, use it everywhere.** The same basket
   Core       │  nzgrocery package (src/nzgrocery)                        │
   library    │   pricing    basket rules, offers, store comparison        │  all the rules live here
              │   features   pack sizes, unit prices, tags, brands         │
+             │   analysis   comparisons and trends across saved days      │
              │   discovery  exploring what's in the data                  │
              │   quality    checks on files and values                    │
              │   collect    daily snapshots                               │
@@ -43,6 +44,8 @@ The goal is simple: **write each rule once, use it everywhere.** The same basket
 |---|---|
 | Read a new grocer.nz file | `sources/grocer.py` |
 | Add a data check | `quality/checks.py` |
+| Answer a question across saved days (changes, trends, specials cycles) | `analysis/<topic>.py`, plus a test |
+| Add a new table | its builder in `analysis/` or `collect/`, plus its columns in `docs/data_dictionary.md` |
 | Engineer a new feature | `features/<topic>.py`, plus a test |
 | Change how a basket is priced | `pricing/basket.py`, plus a test |
 | Add a model (product sorter, sale guesser) | a new `models/` package: training code, saved versions, and a `predict()` function |

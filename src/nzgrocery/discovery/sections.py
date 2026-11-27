@@ -108,8 +108,10 @@ def brands(d: Discovery) -> pd.DataFrame:
         join public_stores s on s.id = p.store_id join public_vendors v on v.id = s.vendor_id
         group by 1, 2""").df()
     cand = B.store_brand_candidates(bv)
-    d.report.note("3a. Possible store brands (sold almost only by one group, 20+ products)", cand,
-                  "Candidates only: confirm by hand, then record them in KNOWN_STORE_BRANDS.")
+    d.report.note("3a. Possible store brands (sold almost only by one supermarket group, 20+ products)", cand,
+                  "Candidates only: confirm by hand, then record them in KNOWN_STORE_BRANDS. "
+                  "The Warehouse is left out: its exclusive brands are mostly not store brands. "
+                  "Counted on the sample stores only, so a brand stocked elsewhere may still show here.")
     known = cand[cand.brand.str.lower().isin(B.KNOWN_STORE_BRANDS)]
     d.report.note("3b. Known store brands found", known)
     filled = d.con.execute("select avg(case when nullif(trim(brand), '') is not null then 1 else 0 end) "
@@ -165,11 +167,18 @@ def pack_sizes(d: Discovery) -> pd.DataFrame:
                           "pack_count": parsed.map(lambda x: x.pack_count), "approx": parsed.map(lambda x: x.approx),
                           "sold_by_weight": parsed.map(lambda x: x.sold_by_weight)}, index=p.index)
     d.products = pd.concat([p.drop(columns=[c for c in sizes.columns if c in p.columns]), sizes], axis=1)
+    # products.unit says how it's sold: 'kg' = priced by weight (loose fruit, deli, meat)
+    if "unit" in p.columns:
+        sizes["sold_by_weight"] = sizes.sold_by_weight.fillna(False).astype(bool) | p["unit"].astype(str).str.lower().eq("kg")
+        d.products["sold_by_weight"] = sizes.sold_by_weight
     rate = sizes.size_unit.notna().mean()
-    unparsed = " | ".join(p.loc[sizes.size_unit.isna(), col].astype(str).head(8))
+    has_size = p[col].notna() & p[col].astype(str).str.strip().ne("")
+    rate_of_filled = sizes.size_unit[has_size].notna().mean() if has_size.any() else 0
+    unparsed = " | ".join(p.loc[has_size & sizes.size_unit.isna(), col].astype(str).value_counts().head(12).index)
     d.report.note("6. Pack sizes I could read",
                   sizes.size_unit.value_counts(dropna=False).rename_axis("unit").reset_index(name="products"),
-                  f"Read from `{col}`: {rate:.0%} parsed. Unparsed examples: {unparsed or 'none'}")
+                  f"`{col}` is filled for {has_size.mean():.0%} of products. Of those, I could read {rate_of_filled:.0%} "
+                  f"({rate:.0%} of all products). Most common sizes I couldn't read: {unparsed or 'none'}")
     d.report.feature("pack_size (qty, unit, pack_count)", col, rate, "derived")
     d.report.feature("unit_price (per kg, L or item)", "price / pack size", rate, "derived", "check against shop unit prices")
     d.report.feature("is_multipack", col, (sizes.pack_count > 1).mean(), "derived")

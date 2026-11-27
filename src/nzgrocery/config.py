@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 NZ_TZ = ZoneInfo("Pacific/Auckland")
 GROCER_BASE_URL = "https://assets-prod.grocer.nz/public"
-USER_AGENT = "nzgrocery/0.2 (personal non-commercial project; with permission from grocer.nz)"
+USER_AGENT = "nzgrocery/0.1 (personal non-commercial project; with permission from grocer.nz)"
 
 
 def in_colab() -> bool:

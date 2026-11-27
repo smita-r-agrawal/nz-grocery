@@ -71,3 +71,28 @@ def test_reload_code_picks_up_edits(tmp_path, monkeypatch):
     from nzgrocery.dev import reload_code
     assert reload_code("demo_pkg") == 2
     assert sys.modules["demo_pkg.mod"].VALUE == 2
+
+
+def test_tag_fixes_from_first_real_run():
+    """False matches found in the 2026-11-23 discovery report."""
+    import pandas as pd
+    from nzgrocery.features.tags import country_mentioned, tag_frame
+    s = pd.Series(["Turkey Breast Roast", "Dried Apricots Product of Turkey", "Garage Project India Pale Ale 330ml",
+                   "Chicken & Cranbrie Quiche (Made Instore)", "Loose Leaf Tea English Breakfast 125g",
+                   "Early Light Sauvignon Blanc Low Alcohol 750mL", "Anchor Lite Milk 2L", "Pams Bulk Peanuts Repacked 500g"])
+    t, c = tag_frame(s), country_mentioned(s)
+    assert c.isna()[0] and c[1] == "turkey" and c.isna()[2]          # the meat and the beer aren't countries
+    assert not t.origin_other_country[0] and t.origin_other_country[1] and not t.origin_other_country[2]
+    assert t.made_instore[3] and not t.origin_statement[3]           # made instore is not an origin claim
+    assert t.made_instore[7]                                         # repacked by the shop
+    assert not t.loose_per_kg[4]                                     # loose leaf tea isn't sold loose
+    assert t.low_alcohol[5] and not t.low_fat[5] and t.low_fat[6]
+
+
+def test_super_value_is_woolworths_group_and_warehouse_brands_skipped():
+    import pandas as pd
+    assert group_of("Super Value") == "Woolworths NZ"
+    df = pd.DataFrame({"brand": ["Woolworths", "Woolworths", "Revlon"], "vendor": ["Woolworths", "Super Value", "The Warehouse"],
+                       "products": [100, 10, 50]})
+    c = store_brand_candidates(df)
+    assert list(c.brand) == ["Woolworths"]                           # Super Value no longer splits it; Revlon skipped

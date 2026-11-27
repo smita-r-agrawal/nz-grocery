@@ -1,0 +1,142 @@
+"""Staples list, history download and the price changes (spells) table."""
+import duckdb
+import pandas as pd
+import pytest
+
+from nzgrocery.analysis import spells as SP
+from nzgrocery.analysis.staples import (build_staples_list, load_staples_list, save_staples_list,
+                                        select_staples)
+from nzgrocery.collect.history import fetch_product_history, history_dir
+from nzgrocery.collect.snapshot import run_snapshot
+from nzgrocery.features.staples import StapleGroup, match_staples
+
+
+# ---------- staples ----------
+
+def test_match_staples_skips_look_alikes():
+    names = pd.Series(["Anchor Blue Top Milk 2L", "Cadbury Dairy Milk Chocolate", "Kara Coconut Milk",
+                       "Pams Free Range Eggs 12pk", "Cadbury Creme Egg", "Pic's Peanut Butter", "Anchor Butter 500g",
+                       "Tea Light Candles", "Dilmah Tea Bags 100pk", "Bluebird Salt & Vinegar Chips"])
+    g = match_staples(names).staple_group
+    assert list(g.fillna("-")) == ["Milk", "-", "Plant-based milk", "Eggs", "-", "Spreads", "Butter", "-", "Tea", "-"]
+    plant = match_staples(pd.Series(["So Good Almond Milk Unsweetened 1L", "Oat Milk Barista 1L", "Vitasoy Soy Milk 1L",
+                                     "Kara Coconut Cream 400ml", "Almond Milk Chocolate Bar"])).staple_group
+    assert list(plant.fillna("-")) == ["Plant-based milk"] * 4 + ["-"]
+
+
+def _candidates():
+    rows = []
+    for i in range(12):   # 12 milks: brand A has 6, brand B has 6
+        rows.append({"product_id": i, "name": f"Milk {i} 2L", "brand": "A" if i < 6 else "B", "stores": 100 - i, "chains": 3})
+    for i in range(2):    # only 2 breads exist
+        rows.append({"product_id": 100 + i, "name": f"White Bread {i}", "brand": "C", "stores": 50, "chains": 2})
+    for i in range(10):   # unbranded bananas: never brand-capped
+        rows.append({"product_id": 200 + i, "name": f"Bananas {i}", "brand": None, "stores": 80 - i, "chains": 4})
+    return pd.DataFrame(rows)
+
+
+GROUPS = [StapleGroup("Milk", "Dairy", r"\bmilk\b", "", 4), StapleGroup("Bread", "Bakery", r"bread", "", 4),
+          StapleGroup("Bananas", "Produce", r"banana", "", 2)]
+
+
+def test_select_staples_quotas_brand_cap_and_sharing():
+    lst, summary = select_staples(_candidates(), size=10, max_per_brand=3, groups=GROUPS, popular_share=1.0)
+    assert len(lst) == 10
+    by = lst.groupby("staple_group").size().to_dict()
+    assert by["Bread"] == 2                                   # only two exist; spare places go elsewhere
+    milk = lst[lst.staple_group == "Milk"]
+    assert milk.groupby("brand").size().max() <= 3            # brand cap holds
+    assert by["Milk"] + by["Bananas"] == 8
+    assert summary.set_index("staple_group").loc["Bread", "candidates"] == 2
+    assert list(milk.rank_in_group) == list(range(1, len(milk) + 1))
+
+
+def test_popular_products_skip_the_brand_limit():
+    # milks are stocked in 89-100 stores: all within 50% of the top, so all are popular and brand A isn't capped
+    lst, _ = select_staples(_candidates(), size=10, max_per_brand=3, groups=GROUPS, popular_share=0.5)
+    milk = lst[lst.staple_group == "Milk"]
+    assert milk.popular.all() and milk.groupby("brand").size().max() > 3
+
+
+def test_select_staples_excludes_ids():
+    lst, _ = select_staples(_candidates(), size=10, groups=GROUPS, exclude_ids=[0, 1])
+    assert not {0, 1} & set(lst.product_id)
+
+
+def test_build_and_save_staples_list(settings):
+    run_snapshot(settings, day="2026-11-23")
+    lst, summary = build_staples_list(settings, size=10)
+    assert 0 < len(lst) <= 10 and (lst.chosen_from_day == "2026-11-23").all()
+    assert {"Butter", "Eggs", "Milk"} <= set(lst.staple_group)
+    path = save_staples_list(lst, settings, "v1")
+    with pytest.raises(FileExistsError):
+        save_staples_list(lst, settings, "v1")                # versions are never silently replaced
+    assert len(load_staples_list(settings, "v1")) == len(lst) and path.exists()
+
+
+# ---------- history download ----------
+
+def test_fetch_history_is_resumable_and_polite(settings):
+    m1 = fetch_product_history(settings, [1, 2, 3], download_day="2026-11-24")
+    assert m1["files_ok"] == 3 and not m1["problems"]
+    m2 = fetch_product_history(settings, [1, 2, 3], download_day="2026-11-24")
+    assert m2["status_counts"] == {"cached": 3}               # nothing downloaded twice
+    with pytest.raises(ValueError, match="big download"):
+        fetch_product_history(settings, range(5000))
+
+
+# ---------- spells ----------
+
+def _write_history(folder, product_id, rows):
+    """rows: (utc timestamp text, store_id, price_cent)"""
+    folder.mkdir(parents=True, exist_ok=True)
+    values = ", ".join(f"(timestamptz '{t}', {st}, {p})" for t, st, p in rows)
+    duckdb.execute(f"""copy (select * from (values {values}) v(updated_at, store_id, price_cent))
+                       to '{folder / f'price_history_{product_id}.parquet'}' (format parquet)""")
+
+
+def test_spells_squeeze_drops_and_gaps(settings, tmp_path):
+    run_snapshot(settings, day="2026-11-23")                  # gives store names
+    days = pd.date_range("2026-01-01", periods=40, freq="D")
+    price = {d: 500 for d in days}
+    for d in days[10:17]:
+        price[d] = 400                                         # a 7-day special
+    for d in days[30:]:
+        price[d] = 550                                         # a lasting rise
+    rows = [(f"{d.date()} 18:00:00+00", 1, price[d]) for d in days if not (20 <= (d - days[0]).days < 28)]  # 8-day gap
+    rows += [(f"{days[0].date()} 19:00:00+00", 1, 505)]       # later record same NZ day wins
+    rows += [(f"{days[0].date()} 18:00:00+00", 2, 0)]          # faulty $0 price dropped
+    folder = tmp_path / "hist"
+    _write_history(folder, 1, rows)
+
+    summary = SP.build_spells(settings, folder, "test", batch_size=1)
+    sp = duckdb.execute(f"select * from {SP.spells_relation(settings, 'test')} order by spell_no").df()
+    assert list(sp.price_cent) == [505, 500, 400, 500, 500, 550]
+    assert list(sp.move) == ["first seen", "down", "down", "up", "same after gap", "up"]
+    special = sp.iloc[2]
+    assert special.drop_kind == "temporary drop" and special.days_long == 7 and special.drop_depth_pct == 20.0
+    assert sp.iloc[4].gap_before_days == 9                     # 8 missing days → new spell
+    assert sp.is_current.tolist() == [False] * 5 + [True]
+    assert summary["products"] == 1 and summary["stores"] == 1
+    assert (sp.vendor == "Woolworths").all() and sp.store_name.notna().all()
+    assert sum(sp.days_seen) == len(days) - 8                  # every valid day accounted for
+
+    w = SP.weekly_chain_prices(settings, "test", 1)
+    assert list(w.columns) == ["Woolworths"] and w.min().min() < 5.0
+
+    d = SP.daily_prices(settings, "test", [1], start="2026-01-12", end="2026-01-13")   # 18:00 UTC = next day in NZ
+    assert set(d.price_cent) == {400} and len(d) == 2
+
+
+def test_check_against_snapshot_finds_regular_price(settings, tmp_path):
+    day = "2026-11-24"
+    run_snapshot(settings, day=day)
+    snap = duckdb.execute(f"select store_id, product_id, original_price_cent from "
+                          f"read_parquet('{settings.processed_prices(day) / 'prices.parquet'}') where product_id <= 3").fetchall()
+    folder = tmp_path / "hist"
+    for pid in {p for _, p, _ in snap}:
+        _write_history(folder, pid, [("2026-11-23 18:00:00+00", st, price) for st, p, price in snap if p == pid])
+    SP.build_spells(settings, folder, "check")
+    c = SP.check_against_snapshot(settings, "check", day)
+    assert c.compared.sum() == len(snap)
+    assert (c.matches_regular_pct == 100).all() and (c.matches_none_pct == 0).all()
