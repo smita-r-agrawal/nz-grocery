@@ -27,6 +27,66 @@ from ..sources import grocer
 
 MAX_SANE_CENTS = 100_000
 
+# What every column in the comparison tables means. Shown at the end of each report, saved as glossary.csv,
+# and kept in step with docs/data_dictionary.md. "Day A" is the earlier day, "day B" the later one.
+# A "listing" is one product in one store.
+GLOSSARY: dict[str, list[tuple[str, str]]] = {
+    "coverage": [
+        ("vendor", "The chain, e.g. New World. 'unknown store' = a store id missing from the store list."),
+        ("stores <day>", "How many stores had at least one price that day."),
+        ("listings <day>", "How many product-in-a-store prices that day."),
+        ("products <day B>", "How many different products were on sale anywhere in the chain on day B."),
+    ],
+    "listings": [
+        ("vendor", "The chain."),
+        ("in_both", "Listings found on both days: the ones whose prices can be compared."),
+        ("new_on_day_b", "Listings on day B that weren't there on day A: new products, back in stock, or not collected on day A."),
+        ("gone_by_day_b", "Listings on day A missing by day B: out of stock, delisted, or not collected on day B."),
+        ("new_pct", "new_on_day_b as a % of all day B listings."),
+        ("gone_pct", "gone_by_day_b as a % of all day A listings."),
+    ],
+    "moves": [
+        ("vendor", "The chain."),
+        ("listings_compared", "Listings on both days, so their prices can be compared."),
+        ("regular_up", "Listings whose regular (everyday) price went up."),
+        ("regular_down", "Listings whose regular price went down."),
+        ("median_change_pct", "Typical size of a regular-price change, among listings that changed: the middle one, "
+                              "as a % of day A's price. Negative = most changes were cuts."),
+        ("shelf_up", "Listings whose shelf price went up. Shelf price = the special if there is one, otherwise "
+                     "the regular price: what someone without a loyalty card pays."),
+        ("shelf_down", "Listings whose shelf price went down. Includes new specials, so it can be much bigger "
+                       "than regular_down."),
+        ("specials_started", "Listings with no special on day A and a special on day B."),
+        ("specials_ended", "Listings with a special on day A and none on day B."),
+        ("member_prices_started", "Listings with no member (loyalty card) price on day A and one on day B."),
+        ("member_prices_ended", "Listings with a member price on day A and none on day B."),
+        ("refreshed_pct", "% of listings that grocer.nz updated between the two days. Low = much of day B is "
+                          "carried over, so changes may be undercounted."),
+    ],
+    "widest_rises": [
+        ("vendor", "The chain."),
+        ("name, size", "The product."),
+        ("stores_changed", "In how many of the chain's stores its regular price went up. Sorted by this: "
+                           "the most widespread rises first."),
+        ("was, now", "The typical (median) regular price across those stores, in dollars, on day A and day B."),
+        ("change_pct", "Typical change, as a % of day A's price."),
+    ],
+    "widest_drops": [
+        ("vendor, name, size", "As for widest_rises."),
+        ("stores_changed", "In how many of the chain's stores its regular price went down."),
+        ("was, now, change_pct", "As for widest_rises."),
+    ],
+}
+
+
+def glossary(table: str | None = None) -> pd.DataFrame:
+    """The glossary as a table: one table's columns, or every table's."""
+    rows = [{"table": t, "column": c, "meaning": m} for t, cols in GLOSSARY.items() for c, m in cols
+            if table in (None, t)]
+    if not rows:
+        raise KeyError(f"No glossary for {table!r}. Tables: {', '.join(GLOSSARY)}")
+    return pd.DataFrame(rows)
+
 
 def saved_days(s: Settings) -> list[str]:
     """Days that have a processed price file, oldest first."""
@@ -86,6 +146,11 @@ class DayComparison:
             if text:
                 parts.append(text + "\n")
             parts.append(to_markdown(df, n=25) + "\n")
+        parts.append("\n## Glossary\n")
+        parts.append("What each column means. Day A = " + self.day_a + ", day B = " + self.day_b +
+                     ". A listing is one product in one store. Regular = everyday price; special = sale price "
+                     "below regular; member = loyalty card price; shelf = special if any, else regular.\n")
+        parts.append(to_markdown(glossary(), n=200) + "\n")
         return "\n".join(parts)
 
     def save(self, s: Settings) -> Path:
@@ -94,6 +159,7 @@ class DayComparison:
         (out / "report.md").write_text(self.to_markdown(), encoding="utf-8")
         for name in ["coverage", "listings", "moves", "widest_rises", "widest_drops"]:
             getattr(self, name).to_csv(out / f"{name}.csv", index=False)
+        glossary().to_csv(out / "glossary.csv", index=False)
         return out
 
 

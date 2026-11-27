@@ -74,6 +74,85 @@ own group, so dairy and plant milks can be compared. A saved version is never ov
 
 ---
 
+## Day-to-day comparison (notebook 05)
+
+**Compares two saved days, matching the same product in the same store.** Day A is the earlier day, day B the later.
+A **listing** is one product in one store.
+
+Where: `analysis/day_compare/<day A>_vs_<day B>/` holds `report.md`, one CSV per table and `glossary.csv`.
+Built by: `nzgrocery.analysis.daily_changes.compare_days`. In a notebook, `glossary("moves")` shows one table's meanings.
+
+Price words used in every table:
+- **Regular**: the everyday price (`original_price_cent`).
+- **Special**: a sale price below the regular price (`sale_price_cent`).
+- **Member**: a loyalty card price (`club_price_cent`, e.g. Clubcard or Everyday Rewards style prices).
+- **Shelf**: the special if there is one, otherwise the regular price: what someone without a card pays.
+- Prices of $0 or less, or over $1,000, count as missing.
+
+
+### Coverage each day (`coverage`)
+
+| Column | Meaning |
+|---|---|
+| `vendor` | The chain, e.g. New World. 'unknown store' = a store id missing from the store list. |
+| `stores <day>` | How many stores had at least one price that day. |
+| `listings <day>` | How many product-in-a-store prices that day. |
+| `products <day B>` | How many different products were on sale anywhere in the chain on day B. |
+
+### Listings that appeared or disappeared (`listings`)
+
+| Column | Meaning |
+|---|---|
+| `vendor` | The chain. |
+| `in_both` | Listings found on both days: the ones whose prices can be compared. |
+| `new_on_day_b` | Listings on day B that weren't there on day A: new products, back in stock, or not collected on day A. |
+| `gone_by_day_b` | Listings on day A missing by day B: out of stock, delisted, or not collected on day B. |
+| `new_pct` | new_on_day_b as a % of all day B listings. |
+| `gone_pct` | gone_by_day_b as a % of all day A listings. |
+
+### What moved, by chain (`moves`)
+
+| Column | Meaning |
+|---|---|
+| `vendor` | The chain. |
+| `listings_compared` | Listings on both days, so their prices can be compared. |
+| `regular_up` | Listings whose regular (everyday) price went up. |
+| `regular_down` | Listings whose regular price went down. |
+| `median_change_pct` | Typical size of a regular-price change, among listings that changed: the middle one, as a % of day A's price. Negative = most changes were cuts. |
+| `shelf_up` | Listings whose shelf price went up. Shelf price = the special if there is one, otherwise the regular price: what someone without a loyalty card pays. |
+| `shelf_down` | Listings whose shelf price went down. Includes new specials, so it can be much bigger than regular_down. |
+| `specials_started` | Listings with no special on day A and a special on day B. |
+| `specials_ended` | Listings with a special on day A and none on day B. |
+| `member_prices_started` | Listings with no member (loyalty card) price on day A and one on day B. |
+| `member_prices_ended` | Listings with a member price on day A and none on day B. |
+| `refreshed_pct` | % of listings that grocer.nz updated between the two days. Low = much of day B is carried over, so changes may be undercounted. |
+
+### Most widespread rises (`widest_rises`)
+
+| Column | Meaning |
+|---|---|
+| `vendor` | The chain. |
+| `name, size` | The product. |
+| `stores_changed` | In how many of the chain's stores its regular price went up. Sorted by this: the most widespread rises first. |
+| `was, now` | The typical (median) regular price across those stores, in dollars, on day A and day B. |
+| `change_pct` | Typical change, as a % of day A's price. |
+
+### Most widespread drops (`widest_drops`)
+
+| Column | Meaning |
+|---|---|
+| `vendor, name, size` | As for widest_rises. |
+| `stores_changed` | In how many of the chain's stores its regular price went down. |
+| `was, now, change_pct` | As for widest_rises. |
+
+Reading tips:
+- Check **coverage** first. A big difference between days is usually a collection gap, not a price story.
+- **Timing matters.** The robot doesn't always run at the same time of day, so a little of the change between
+  two days can just be timing.
+- Describe changes neutrally ("regular price up 8% in 40 stores"). Never call a special fake.
+
+---
+
 ## Daily snapshot (`processed/daily_prices/snapshot_date=YYYY-MM-DD/prices.parquet`)
 
 **One row = one product in one store on one day**, exactly as grocer.nz showed it, plus `snapshot_date` and

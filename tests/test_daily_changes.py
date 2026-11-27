@@ -42,7 +42,8 @@ def test_compare_known_changes(settings):
     assert c.widest_drops.empty
     assert "→" in c.to_markdown()
     out = c.save(settings)
-    assert (out / "report.md").exists() and (out / "moves.csv").exists()
+    assert (out / "report.md").exists() and (out / "moves.csv").exists() and (out / "glossary.csv").exists()
+    assert "## Glossary" in (out / "report.md").read_text()
 
 
 def test_compare_needs_two_days(settings):
@@ -51,3 +52,25 @@ def test_compare_needs_two_days(settings):
         compare_days(settings)
     with pytest.raises(ValueError, match="earlier"):
         compare_days(settings, "2026-11-24", "2026-11-23")
+
+
+def test_glossary_has_every_table():
+    from nzgrocery.analysis.daily_changes import GLOSSARY, glossary
+    assert set(GLOSSARY) == {"coverage", "listings", "moves", "widest_rises", "widest_drops"}
+    assert len(glossary("moves")) == 12
+    with pytest.raises(KeyError):
+        glossary("nope")
+
+
+def test_glossary_matches_real_columns(settings):
+    """Every column the comparison produces has a meaning written down: no undocumented columns."""
+    from nzgrocery.analysis.daily_changes import GLOSSARY
+    a, b = "2026-11-23", "2026-11-24"
+    run_snapshot(settings, day=a)
+    _make_day_b(settings, a, b)
+    c = compare_days(settings, min_stores=1)
+    for table, cols in GLOSSARY.items():
+        documented = {x.strip() for c_, _ in cols for x in c_.split(",")}
+        actual = {col.replace(a, "<day>").replace(b, "<day>") for col in getattr(c, table).columns}
+        actual = {"products <day B>" if col == "products <day>" else col for col in actual}
+        assert actual <= documented, f"{table}: undocumented columns {actual - documented}"
