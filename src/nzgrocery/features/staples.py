@@ -76,9 +76,12 @@ STAPLES: list[StapleGroup] = [
     StapleGroup("Rice", "Pantry", r"\brice\b",
                 rf"crackers?|cakes?|snack|bubbles|bran|paper|noodle|milk|pudding|vinegar|wine|flour|chips|thins|"
                 r"puffs|cereal|crisp|risotto kit|seasoning|bites|flavour mix|dog|cat\b|{_SWEET}", 12),
-    StapleGroup("Pasta & noodles", "Pantry", r"pasta|spaghetti|penne|fettuccine|macaroni|lasagne|fusilli|"
-                r"spirals|noodles?|ramen",
-                r"sauce|soup|salad|meal|kit|bake|cup\b|snack|cheese|pot\b", 14),
+    StapleGroup("Pasta", "Pantry", r"pasta|spaghetti|penne|fettuccine|macaroni|lasagne|fusilli|spirals|rigati|"
+                r"linguine|farfalle|orzo|elbows",
+                r"sauce|soup|salad|meal|kit|bake|cup\b|snack|cheese|pot\b|baby|noodle|filled|ravioli|tortellini|"
+                r"chicken|bacon|mozzarella|recipe base", 8),
+    StapleGroup("Noodles", "Pantry", r"noodles?|ramen|udon|soba|vermicelli",
+                r"sauce|soup|salad|meal kit|kit|cup\b|snack|pot\b|baby|pasta", 7),
     StapleGroup("Oats & cereal", "Pantry", r"rolled oats|\boats\b|porridge|weet-?bix|cornflakes|muesli|cereal",
                 rf"bar\b|bars\b|biscuit|cookie|bites|milk\b|drink|slice|chocolate coated", 16),
     StapleGroup("Tea", "Pantry", r"\btea\b|tea bags",
@@ -166,7 +169,8 @@ CATEGORY_RULES = {
     "Sugar": r"sugar & sweeteners|^sugar|\| sugar|icing",
     "Baking basics": r"yeast & raising|cooking chocolate & cocoa|baking|icing & decorating|flavouring|essence|syrup",
     "Rice": r"^rice|\| rice|rice & grains|grains",
-    "Pasta & noodles": r"pasta(?! sauce)(?! meals)|noodle",
+    "Pasta": r"pasta(?! sauce)(?! meals)|^dried|\\| dried",
+    "Noodles": r"noodle",
     "Oats & cereal": r"cereal|muesli|oats|porridge|breakfast",
     "Tea": r"\btea\b|teas\b",
     "Coffee": r"coffee",
@@ -198,7 +202,6 @@ CATEGORY_RULES = {
 # which are sold everywhere and so crowd out the plain staples. Added to each group's exclude rule.
 EXTRA_EXCLUDES = {
     "Milk": r"breakfast drink|brekkie",
-    "Sugar": r"substitute|sweetener|stevia|monk fruit",
     "Baking basics": r"cake mix|cupcake|frosting|\bcakes?\b",
     "Canned tomatoes & beans": r"\bmeals?\b|snack|plate up",
     "Canned fish": r"crackers",
@@ -212,8 +215,46 @@ EXTRA_EXCLUDES = {
     "Onions & garlic": r"naan|roti|\bmeal\b|fine onion|powder",
     "Tomatoes & salad veg": r"\bcan\b|canned|passata|\btin\b|wraps?|providore|thick tomato juice|in juice",
     "Greens & brassicas": r"kimchi|\bkit\b|medley",
-    "Avocados & other fruit": r"sauce|pizza|baked|ready to eat|nibblish|snack|dessert",
+    "Avocados & other fruit": r"sauce|pizza|baked|ready to eat|nibblish|snack|dessert|cream cheese|puffs|\\brice\\b",
+    # found in the v3 review (28 Nov 2026), list v4
+    "Sugar": r"substitute|sweetener|stevia|monk fruit|replac",
 }
+_V4_MORE = {
+    "Chicken": r"chipees|cordon bleu|recipe base|ready to eat|\\bmeals?\\b|crunchy|crispy|sliced|shaved|kebab|"
+               r"quick cook|chargrill|medley|fixx",
+    "Beef, lamb & pork": r"chicken|rissoles?|patt(?:y|ies)|burger|sausage rolls?|shaved|wafer",
+    "Greens & brassicas": r"bites|crispy",
+    "Potatoes & kumara": r"roasters|southern|style",
+    "Onions & garlic": r"marinated",
+}
+for _k, _v in _V4_MORE.items():
+    EXTRA_EXCLUDES[_k] = "|".join(x for x in [EXTRA_EXCLUDES.get(_k, ""), _v] if x)
+# Plain versions only (Smita, 28 Nov 2026): where a plain version of a staple exists, flavoured versions are left
+# out, so the list tracks the basic item (butter, not garlic butter). Instant noodles stay: nearly all are flavoured,
+# and plain-only would leave just udon and egg noodles, which isn't what most people buy.
+_FLAVOURS = r"garlic|herbs?\b|parsley|chives|chilli|jalape|smoked|smokey|caramelised|cranberry|truffle|pesto"
+PLAIN_ONLY = {
+    "Butter": _FLAVOURS + r"|finishing|cinnamon|honey",
+    "Cheese": _FLAVOURS + r"|pepper|onion",
+    "Bread": _FLAVOURS + r"|fruit|spicy|cheese|raisin|sultana",
+    "Wraps & rolls": _FLAVOURS + r"|spinach|capsicum|tomato|cheese|filled|beetroot|turmeric",
+    "Coffee": r"mocha|latte|caramel|vanilla|hazelnut|cafe menu|coffee mix|sachet|flat white|cappuccino|"
+              r"chai|frapp|iced",
+    "Yoghurt": r"strawberry|berry|berries|vanilla|apricot|fruit|kids|pouch|squeezie|mango|passionfruit|lemon|"
+               r"honey|chocolate|caramel|peach|raspberry|blueberry|forest|coconut|feijoa|protein",
+    "Rice": r"flavour|savoury|mexican|fried rice|tomato|chicken|basil|coconut|garlic|herb|cheese|chilli|lemon",
+    "Canned fish": r"sensations|lemon|pepper|smoked|chilli|tomato|basil|flavou?r|mayo|curry|lime|garlic|herb|"
+                   r"teriyaki|sweet",
+    "Canned tomatoes & beans": r"flavoured|mexican|italian style|style|garlic|onion|herb|basil|pepper|chilli|"
+                               r"savoury|sausages?|bacon",
+    "Sausages & bacon": r"cheese|honey|chilli|garlic|herb|bbq|maple|spiced|apple",
+    "Chicken": _FLAVOURS + r"|rosemary|honey|lemon|peri|tandoori|satay|butter chicken",
+    "Beef, lamb & pork": _FLAVOURS + r"|honey|mint|rosemary|bbq|teriyaki|marinated",
+}
+
+# Per-brand limits inside a group, on top of the general brand limit (Smita, 28 Nov 2026: one Chesdale)
+BRAND_LIMITS = {("Cheese", "chesdale"): 1}
+
 # Tinned tomatoes and passata belong in the tinned group, not fresh salad veg
 EXTRA_INCLUDES = {"Canned tomatoes & beans": r"passata|cherry tomatoes \d+g can|tomatoes in thick tomato juice"}
 
@@ -222,7 +263,7 @@ def _with_categories(groups: list[StapleGroup]) -> list[StapleGroup]:
     from dataclasses import replace
     out = []
     for g in groups:
-        exclude = "|".join(x for x in [g.exclude, EXTRA_EXCLUDES.get(g.name, "")] if x)
+        exclude = "|".join(x for x in [g.exclude, EXTRA_EXCLUDES.get(g.name, ""), PLAIN_ONLY.get(g.name, "")] if x)
         include = "|".join(x for x in [g.include, EXTRA_INCLUDES.get(g.name, "")] if x)
         if g.name == "Canned tomatoes & beans":   # "cherry" used to keep fresh cherry tomatoes out; the can rule does that now
             exclude = exclude.replace("|cherry|", "|")

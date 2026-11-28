@@ -90,6 +90,32 @@ def test_v3_keeps_plain_staples_and_drops_processed_versions():
     assert g.fillna("-").tolist() == [r[2] for r in rows]
 
 
+def test_v4_plain_versions_split_pasta_noodles_and_one_chesdale():
+    rows = [("Anchor Butter 500g", "Butter & Spreads", "Butter"),
+            ("Lewis Road Creamery Butter - Garlic & Parsley", "Butter & Spreads", "-"),
+            ("Kalo Natural Authentic Greek Yoghurt", "Yoghurt & Dairy Food", "Yoghurt"),
+            ("Kids Yoghurt Pouch Strawberry 70g Pouch", "Yoghurt & Dairy Food", "-"),
+            ("Moccona Instant Coffee Classic Medium Roast", "Instant & Flavoured Coffee", "Coffee"),
+            ("Nescafe Coffee Sachet Mocha 10 Pack", "Instant & Flavoured Coffee", "-"),
+            ("Tuna Chunky Style In Spring Water 185g Can", "Canned Tuna & Seafood", "Canned fish"),
+            ("Sensations Tuna Lemon Pepper 95g", "Canned Tuna & Seafood", "-"),
+            ("San Remo Pasta Penne Rigati", "Dried Pastas", "Pasta"),
+            ("Mi Goreng Instant Noodles BBQ Chicken 5 Pack", "Noodle Meals", "Noodles"),
+            ("Lamb Loin Chops", "Chops & Cutlets", "Beef, lamb & pork"),
+            ("Hellers Craft Shredded Roast Chicken", "Whole Chicken", "-"),
+            ("Free Range Chicken Drumsticks", "Free Range Chicken", "Chicken"),
+            ("Ingham's Chicken Chipees", "Frozen Chicken & Poultry", "-")]
+    g = match_staples(pd.Series([r[0] for r in rows]), categories=pd.Series([r[1] for r in rows])).staple_group
+    assert g.fillna("-").tolist() == [r[2] for r in rows]
+    cheese = pd.DataFrame([{"product_id": i, "name": f"Cheese Slices {k}", "brand": "Chesdale", "stores": 460 - i,
+                            "chains": 5, "categories": "Cheese"} for i, k in enumerate(["Tasty", "Cheddar", "Mild"])]
+                          + [{"product_id": 10 + i, "name": f"Tasty Cheese Block {i}", "brand": f"B{i}", "stores": 400,
+                              "chains": 4, "categories": "Cheese"} for i in range(5)])
+    lst, _ = select_staples(cheese, size=5, groups=[g for g in __import__("nzgrocery.features.staples",
+                                                    fromlist=["STAPLES"]).STAPLES if g.name == "Cheese"])
+    assert (lst.brand == "Chesdale").sum() == 1
+
+
 def test_popular_brand_limit_has_a_ceiling():
     rows = [{"product_id": i, "name": f"Tuna {i} 95g", "brand": "Sealord", "stores": 470 - i, "chains": 5,
              "categories": "Canned Tuna & Seafood"} for i in range(10)]

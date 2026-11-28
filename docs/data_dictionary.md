@@ -53,12 +53,16 @@ Things to know:
 
 ## Staples list (`reference/staples_<version>.csv`)
 
-**One row = one product chosen as an everyday Kiwi kitchen staple.** 500 products across 38 groups.
+**One row = one product chosen as an everyday Kiwi kitchen staple.** 500 products across 39 groups.
 
 Versions: **v1** (23 Nov) matched product names only and let in look-alikes sold everywhere (body wash, chips,
 deodorant), so it isn't used. **v2** (28 Nov) needs the name AND one of the group's grocer.nz categories.
 **v3** (28 Nov) also leaves out processed and snack versions of fresh foods (nuggets, biltong, kumara dip,
-canned fruit), sweeteners and cake mixes, and moves passata and tinned tomatoes to the tinned group. v3 is the one in use.
+canned fruit), sweeteners and cake mixes, and moves passata and tinned tomatoes to the tinned group.
+**v4** (28 Nov, Smita's calls): plain versions only where a plain one exists (butter not garlic butter, natural and
+Greek yoghurt, instant coffee not sachets, plain rice, tuna in water or oil, plain tinned tomatoes, fresh meat cuts
+not marinated or crumbed); pasta and noodles are separate groups (instant noodles stay, as most are flavoured);
+one Chesdale in cheese. **v4 is the one in use.** 39 groups.
 
 Built by: `nzgrocery.analysis.staples.build_staples_list`. Groups and their keyword rules: `features/staples.py`.
 

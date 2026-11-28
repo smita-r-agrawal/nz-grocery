@@ -26,7 +26,7 @@ import pandas as pd
 
 from ..config import Settings
 from ..features.brands import KNOWN_STORE_BRANDS, group_of
-from ..features.staples import STAPLES, StapleGroup, match_staples
+from ..features.staples import BRAND_LIMITS, STAPLES, StapleGroup, match_staples
 from ..sources import grocer
 from .daily_changes import MAX_SANE_CENTS, saved_days
 
@@ -96,6 +96,10 @@ def select_staples(candidates: pd.DataFrame, size: int = 500, max_per_brand: int
     c["brand_rank"] = c.assign(_b=brand_key).groupby(["staple_group", "_b"]).cumcount()
     c = c[(brand_key == "") | (c.brand_rank < max_per_brand)
           | (c.popular & (c.brand_rank < max_per_brand_popular))]
+    # specific limits for one brand in one group (e.g. one Chesdale in Cheese)
+    for (group, brand), limit in BRAND_LIMITS.items():
+        bk = c.brand.fillna("").str.strip().str.lower()
+        c = c[~((c.staple_group == group) & (bk == brand) & (c.brand_rank >= limit))]
 
     quotas = _quotas(groups, size)
     pools = {g.name: c[c.staple_group == g.name] for g in groups}
