@@ -227,6 +227,7 @@ Prices are the robot's snapshot for that day, specials and member prices include
 | total_with_cards / total_without_cards | Cost of everything it has, with my loyalty cards / at the normal price |
 | comparable_with_cards / comparable_without_cards | Cost of only the items **every** store has: the fair comparison |
 | cards_save | How much my cards save on the fair comparison |
+| comparable_at_till | The fair-comparison items at till prices: whole packs (loose food by weight), with my cards |
 | rank | 1 = cheapest on the fair comparison |
 | items_compared | How many items the fair comparison covers |
 
@@ -240,8 +241,20 @@ Prices are the robot's snapshot for that day, specials and member prices include
 | shelf_price | Price of one pack as sold |
 | unit_price, unit | Price per kg or per item, for flexible items compared that way |
 | amount | How many units I want (e.g. 3 avocados) |
-| cost / cost_without_cards | What this line costs me, with / without my cards |
+| cost / cost_without_cards | What this line costs me per unit (e.g. 3 of a 5-pack), with / without my cards |
+| packs_to_buy | Whole packs needed for the amount (blank when sold by weight) |
+| till_cost | What I'd pay at the till for this line: whole packs, or the weight I need |
 | choices_here | How many products at this store fit the rule |
+
+### Where the savings come from (`savings_breakdown.csv`, `savings_story.txt`)
+
+| Column | Meaning |
+|---|---|
+| item, store_name, cost | An item every store stocks, and its cost at this store |
+| cheapest_store, cost_at_cheapest | The cheapest store overall, and the item's cost there |
+| extra_vs_cheapest | How much more the item costs here. Negative = this store is cheaper for it |
+
+`savings_story.txt` says the same in plain words, store by store.
 
 ### Cheapest place for each item (`best_per_item.csv`)
 

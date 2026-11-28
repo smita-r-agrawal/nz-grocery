@@ -19,6 +19,7 @@ No UI here: plain tables, so a notebook, Gradio app or phone app can all use it.
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 
@@ -136,11 +137,12 @@ def candidates(item: ListItem, products: pd.DataFrame) -> pd.DataFrame:
     if item.basis == "per_kg":
         sold_by_kg = c.unit.fillna("").str.lower().eq("kg")
         c["grams"] = [1000.0 if kg else _grams(t) for kg, t in zip(sold_by_kg, c["size"])]
+        c["sold_by_weight"] = sold_by_kg.values
         c = c[c.grams.notna()]
     elif item.basis == "per_item":
         pieces = []
         for nm, t, u in zip(c.name.fillna(""), c["size"], c.unit.fillna("")):
-            m = _COUNT_IN_NAME.search(nm.lower())
+            m = _COUNT_IN_NAME.search(nm.lower())    # the name's count wins over the size field ("5 Pack" vs "3pk")
             p = parse_size(t if isinstance(t, str) else "")
             if m:
                 pieces.append(float(next(g for g in m.groups() if g)))
@@ -190,6 +192,21 @@ def _offer(row, retailer_group) -> Offer:
                  member_cents=num(getattr(row, "club_price_cent", None)), retailer_group=retailer_group)
 
 
+def _packs(item: ListItem, r):
+    """Whole packs needed to get at least the amount (None when bought by weight: weigh what you need)."""
+    if item.basis == "pack":
+        return int(math.ceil(item.amount))
+    if item.basis == "per_kg":
+        return None if getattr(r, "sold_by_weight", False) else int(math.ceil(item.amount * 1000 / r.grams - 1e-9))
+    return int(math.ceil(item.amount / r.pieces - 1e-9))
+
+
+def _till_cents(item: ListItem, r, unit_cents, per_cents) -> float:
+    """What I'd actually pay at the till for the chosen product: whole packs, or the weight I need."""
+    packs = _packs(item, r)
+    return per_cents * item.amount if packs is None else unit_cents * packs
+
+
 def price_frames(items: list[ListItem], products: pd.DataFrame, prices: pd.DataFrame, stores: pd.DataFrame,
                  memberships: set[str], day: str = "") -> ListResult:
     """The core, on plain tables (so it can be tested without files).
@@ -230,6 +247,8 @@ def price_frames(items: list[ListItem], products: pd.DataFrame, prices: pd.DataF
                 "unit_price": round(per / 100, 2) if item.basis != "pack" else None,
                 "unit": {"pack": "", "per_kg": "per kg", "per_item": "per item"}[item.basis],
                 "cost": round(per * item.amount / 100, 2),
+                "packs_to_buy": _packs(item, r),
+                "till_cost": round(_till_cents(item, r, unit, per) / 100, 2),
                 "cost_without_cards": round(per_wo * item.amount / 100, 2) if per_wo is not None else None,
                 "choices_here": int(len(sp)),
             })
@@ -237,7 +256,7 @@ def price_frames(items: list[ListItem], products: pd.DataFrame, prices: pd.DataF
     if lines.empty:
         empty = stores[["store_id", "store_name", "vendor"]].assign(
             items_found=0, total_with_cards=0.0, total_without_cards=0.0, comparable_with_cards=float("nan"),
-            comparable_without_cards=float("nan"), items_missing=len(items), cards_save=float("nan"),
+            comparable_without_cards=float("nan"), comparable_at_till=float("nan"), items_missing=len(items), cards_save=float("nan"),
             rank=pd.array([pd.NA] * len(stores), dtype="Int64"), items_compared=0)
         note = "No stores to compare." if stores.empty else "No list item matched any product at these stores."
         return ListResult(day, stores, lines, empty, pd.DataFrame(), [note])
@@ -250,12 +269,14 @@ def price_frames(items: list[ListItem], products: pd.DataFrame, prices: pd.DataF
             .agg(items_found=("item", "nunique"), total_with_cards=("cost", "sum"),
                  total_without_cards=("cost_without_cards", "sum")).reset_index())
     comp = lines[lines.item.isin(found_everywhere)].groupby("store_id").agg(
-        comparable_with_cards=("cost", "sum"), comparable_without_cards=("cost_without_cards", "sum")).reset_index()
+        comparable_with_cards=("cost", "sum"), comparable_without_cards=("cost_without_cards", "sum"),
+        comparable_at_till=("till_cost", "sum")).reset_index()
     summ = stores[["store_id", "store_name", "vendor"]].merge(summ, how="left").merge(comp, how="left")
     summ["items_found"] = summ.items_found.fillna(0).astype(int)
     summ["items_missing"] = n_items - summ.items_found
     summ["cards_save"] = (summ.comparable_without_cards - summ.comparable_with_cards).round(2)
-    for c in ["total_with_cards", "total_without_cards", "comparable_with_cards", "comparable_without_cards"]:
+    for c in ["total_with_cards", "total_without_cards", "comparable_with_cards", "comparable_without_cards",
+              "comparable_at_till"]:
         summ[c] = summ[c].round(2)
     summ = summ.sort_values(["comparable_with_cards", "items_missing"]).reset_index(drop=True)
     summ["rank"] = summ.comparable_with_cards.rank(method="min").astype("Int64")
@@ -291,11 +312,80 @@ def price_list(s: Settings, day: str, items: list[ListItem], store_ids, membersh
     return price_frames(items, product_table(s, day), load_day(s, day, store_ids), st, memberships, day)
 
 
+def savings_breakdown(result: ListResult) -> pd.DataFrame:
+    """Where the savings come from: for each item every store stocks, what it costs at each store and how much
+    more than at the cheapest store overall (negative = that store is cheaper for this item)."""
+    S = result.summary.dropna(subset=["comparable_with_cards"])
+    if S.empty:
+        return pd.DataFrame(columns=["item", "store_name", "cost", "cost_at_cheapest", "extra_vs_cheapest"])
+    cheapest = S.sort_values("comparable_with_cards").iloc[0]
+    compared = result.lines[result.lines.item.isin(
+        set.intersection(*[set(g.item) for _, g in result.lines.groupby("store_id")]))]
+    base = compared[compared.store_id == cheapest.store_id].set_index("item").cost
+    out = compared[["item", "store_id", "store_name", "cost"]].copy()
+    out["cheapest_store"] = cheapest.store_name
+    out["cost_at_cheapest"] = out.item.map(base)
+    out["extra_vs_cheapest"] = (out.cost - out.cost_at_cheapest).round(2)
+    return out[out.store_id != cheapest.store_id].drop(columns="store_id").reset_index(drop=True)
+
+
+def _money(v: float) -> str:
+    return f"${abs(v):.2f}"
+
+
+def _short(label: str) -> str:
+    """'Avocados (3), cheapest per avocado' -> 'Avocados': the list label without its notes."""
+    return label.split(",")[0].split("(")[0].strip()
+
+
+def savings_story(result: ListResult, small: float = 0.20) -> str:
+    """The breakdown in plain words: the cheapest store, and against each other store, which items make the gap.
+    Items that differ by less than `small` dollars are added up together, so the big reasons stand out."""
+    b = savings_breakdown(result)
+    S = result.summary.dropna(subset=["comparable_with_cards"]).sort_values("comparable_with_cards")
+    if b.empty or S.empty:
+        return "No fair comparison yet: no store stocks every item."
+    best = S.iloc[0]
+    lines = [f"Cheapest for my list: {best.store_name}, {_money(best.comparable_with_cards)} "
+             f"for the {int(best.items_compared)} items every store stocks."]
+    # stores with identical prices on every item (e.g. Woolworths' national pricing) are told once
+    groups = {}
+    for name, g in b.groupby("store_name", sort=False):
+        groups.setdefault(tuple(g.sort_values("item").cost), []).append(name)
+    totals = dict(zip(S.store_name, S.comparable_with_cards))
+    for names in sorted(groups.values(), key=lambda n: totals[n[0]]):
+        g = b[b.store_name == names[0]]
+        gap = totals[names[0]] - best.comparable_with_cards
+        dearer = g[g.extra_vs_cheapest > 0.005].sort_values("extra_vs_cheapest", ascending=False)
+        cheaper = g[g.extra_vs_cheapest < -0.005].sort_values("extra_vs_cheapest")
+        who = " and ".join(names)
+        verb = "are" if len(names) > 1 else "is"
+        big = dearer[dearer.extra_vs_cheapest >= small]
+        rest = dearer[dearer.extra_vs_cheapest < small]
+        if big.empty or len(rest) == 1:              # nothing big, or just one small one: name them all
+            big, rest = dearer, dearer.iloc[0:0]
+        parts = [f"{_short(r.item)} {_money(r.extra_vs_cheapest)}" for r in big.itertuples()]
+        if len(rest):
+            parts.append(f"{len(rest)} other item{'s' if len(rest) > 1 else ''} {_money(rest.extra_vs_cheapest.sum())}")
+        if gap < 0.005 and dearer.empty and cheaper.empty:
+            lines.append(f"{who} {verb} the same price on every item."); continue
+        text = (f"vs {who} ({_money(totals[names[0]])}): "
+                + (f"{best.store_name} saves {_money(gap)}" if gap >= 0.005 else "the same total"))
+        text += (": " + ", ".join(parts) + "." if parts else ".")
+        if len(cheaper):
+            text += (f" {who} {verb} cheaper for " + ", ".join(f"{_short(r.item)} (by {_money(r.extra_vs_cheapest)})"
+                                                               for r in cheaper.itertuples()) + ".")
+        lines.append(text)
+    return "\n".join(lines)
+
+
 def save(result: ListResult, s: Settings, name: str = "my_basket") -> "Path":
     from pathlib import Path
     out = Path(s.root) / "analysis" / "basket" / f"{name}_{result.day}"
     out.mkdir(parents=True, exist_ok=True)
     result.summary.to_csv(out / "summary.csv", index=False)
+    savings_breakdown(result).to_csv(out / "savings_breakdown.csv", index=False)
+    (out / "savings_story.txt").write_text(savings_story(result) + "\n", encoding="utf-8")
     result.lines.to_csv(out / "lines.csv", index=False)
     result.best_per_item.to_csv(out / "best_per_item.csv", index=False)
     return out
@@ -313,4 +403,9 @@ GLOSSARY = [
     ("unit_price", "Price per kg or per item, used to pick the cheapest choice fairly for flexible items."),
     ("rule", "Which price applied: regular, sale (special) or member (loyalty card)."),
     ("choices_here", "How many products fitting the item this store had: more choice, better odds of a cheap one."),
+    ("packs_to_buy", "Whole packs of the chosen product needed for the amount on your list (blank when sold by weight)."),
+    ("till_cost", "What you'd actually pay at the till for that line: whole packs, or the weight you need."),
+    ("comparable_at_till", "The fair-comparison items at till prices (whole packs), with your cards."),
+    ("extra_vs_cheapest", "In savings_breakdown: how much more an item costs at this store than at the cheapest store "
+                          "overall. Negative = this store is cheaper for that item."),
 ]

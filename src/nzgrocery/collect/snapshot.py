@@ -81,9 +81,14 @@ def run_snapshot(s: Settings, only_vendors: list[str] | None = None, max_stores:
 
 
 def history_status(s: Settings) -> dict:
-    """How many days collected so far, which are missing, and storage used."""
+    """How many days collected so far, which are missing, and storage used.
+    Only date-named folders are days (raw/ also holds e.g. the 'history' downloads)."""
+    import re
     raw_root = s.root / "raw"
-    days = sorted(p.name for p in raw_root.iterdir() if p.is_dir()) if raw_root.exists() else []
-    size = sum(f.stat().st_size for f in raw_root.rglob("*") if f.is_file()) if days else 0
+    folders = [p for p in raw_root.iterdir() if p.is_dir()] if raw_root.exists() else []
+    day_dirs = [p for p in folders if re.fullmatch(r"\d{4}-\d{2}-\d{2}", p.name)]
+    days = sorted(p.name for p in day_dirs)
+    mb = lambda dirs: round(sum(f.stat().st_size for d in dirs for f in d.rglob("*") if f.is_file()) / 1e6, 1)
+    other = [p for p in folders if p not in day_dirs]
     return {"days": len(days), "first": days[0] if days else None, "latest": days[-1] if days else None,
-            "missing": missing_days(days), "raw_mb": round(size / 1e6, 1)}
+            "missing": missing_days(days), "raw_mb": mb(day_dirs), "other_folders_mb": mb(other)}
