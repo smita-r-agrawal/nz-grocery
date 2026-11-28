@@ -47,7 +47,7 @@ Things to know:
   including loyalty-card (member) prices** (check on 23 Nov 2026: 97–98% match). For Fresh Choice and Super Value
   it matched no shelf price about a third of the time.
 - **Which chains are used?** The data decides each run: a chain's history is used if it matches one shelf price at
-  least 90% of the time and none at most 10% (`chain_reliability`). Every run is logged in
+  least 90% of the time and none at most 10%, over at least 500 comparisons (`chain_reliability`). Every run is logged in
   `analysis/history_reliability_log.csv`. See `docs/decision_log.md`.
 - **A temporary drop is a price pattern, not a reason.** It looks like a special, but the data doesn't say why.
   Describe it neutrally ("dropped 25% for 7 days"); never call a price fake or misleading.
@@ -212,6 +212,56 @@ Reading it:
   Why it happened isn't in the data, and a rise before a drop can have ordinary causes (e.g. a supplier increase).
 
 ---
+
+## My basket (notebook 07, `analysis/basket/<name>_<day>/`)
+
+Prices are the robot's snapshot for that day, specials and member prices included. Amounts are in dollars.
+
+### Per store (`summary.csv`)
+
+| Column | Meaning |
+|---|---|
+| store_name, vendor | The store and its chain |
+| items_found | How many list items this store has a valid price for |
+| items_missing | List items it doesn't have (or has no valid price for) |
+| total_with_cards / total_without_cards | Cost of everything it has, with my loyalty cards / at the normal price |
+| comparable_with_cards / comparable_without_cards | Cost of only the items **every** store has: the fair comparison |
+| cards_save | How much my cards save on the fair comparison |
+| rank | 1 = cheapest on the fair comparison |
+| items_compared | How many items the fair comparison covers |
+
+### Per item and store (`lines.csv`)
+
+| Column | Meaning |
+|---|---|
+| item, mode | My list line; exact (one product) or flexible (cheapest that fits) |
+| product, size | The product chosen at that store |
+| rule | Which price was used (shelf, special or member) |
+| shelf_price | Price of one pack as sold |
+| unit_price, unit | Price per kg or per item, for flexible items compared that way |
+| amount | How many units I want (e.g. 3 avocados) |
+| cost / cost_without_cards | What this line costs me, with / without my cards |
+| choices_here | How many products at this store fit the rule |
+
+### Cheapest place for each item (`best_per_item.csv`)
+
+One row per item: the store, product and cost where it's cheapest. Adding these up gives the "split shop" total.
+
+## Build record (`processed/builds/<table>.json`, written by notebook 06)
+
+A small note of what was built and from what, so slow steps can be skipped and notebook 08 knows what to read.
+Names, counts, dates and chain decisions only, no prices.
+
+| Entry | Meaning |
+|---|---|
+| version, list_size | Staples list version and how many products |
+| history_folder | Which download day's history files were used |
+| spells.from | Fingerprint of those files: count, total bytes, newest change. Different next time = rebuild |
+| spells.summary | The price changes table's size and date range |
+| check_day, check, reliability | Step 4a/4b results: which price the history follows, and each chain's verdict |
+| use_chains, left_out | Chains used in the stories, and why others were left out |
+| specials.from, drops, since | What the special check used (table, chains, start date, rules) and how many drops it checked |
+| updated_at | When the record last changed (UTC) |
 
 ## Daily snapshot (`processed/daily_prices/snapshot_date=YYYY-MM-DD/prices.parquet`)
 

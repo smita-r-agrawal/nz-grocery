@@ -258,7 +258,7 @@ def test_chain_reliability_lets_the_data_decide(settings, tmp_path):
     check = pd.DataFrame([
         {"vendor": "Woolworths", "compared": 1000, "matches_regular_pct": 60.5, "matches_special_pct": 31.9,
          "matches_member_pct": 4.9, "matches_shelf_pct": 92.3, "matches_lowest_pct": 97.2, "matches_none_pct": 2.7},
-        {"vendor": "Fresh Choice", "compared": 400, "matches_regular_pct": 61.9, "matches_special_pct": 2.5,
+        {"vendor": "Fresh Choice", "compared": 4000, "matches_regular_pct": 61.9, "matches_special_pct": 2.5,
          "matches_member_pct": 0.0, "matches_shelf_pct": 31.1, "matches_lowest_pct": 31.1, "matches_none_pct": 35.6},
         {"vendor": SP.UNLISTED, "compared": 50, "matches_regular_pct": 99, "matches_special_pct": 0,
          "matches_member_pct": 0, "matches_shelf_pct": 99, "matches_lowest_pct": 99, "matches_none_pct": 1}])
@@ -266,6 +266,9 @@ def test_chain_reliability_lets_the_data_decide(settings, tmp_path):
     assert rel.loc["Woolworths", "use_history"] and rel.loc["Woolworths", "best_match"] == "lowest"
     assert not rel.loc["Fresh Choice", "use_history"] and "needs 90%" in rel.loc["Fresh Choice", "why"]
     assert not rel.loc[SP.UNLISTED, "use_history"]
+    small = check.copy(); small.loc[0, "compared"] = 40       # e.g. The Warehouse: one store, 40 comparisons
+    r = SP.chain_reliability(small).set_index("vendor").loc["Woolworths"]
+    assert not r.use_history and "only 40 comparisons" in r.why
     # if Fresh Choice's history improves, it's included automatically
     better = check.copy()
     better.loc[1, ["matches_lowest_pct", "matches_none_pct"]] = [95.0, 3.0]
@@ -282,6 +285,9 @@ def test_monthly_story_and_headline(settings, tmp_path):
     _write_history(folder, 1, [(f"{d.date()} 18:00:00+00", 1, 400 if d.month == 1 else 500) for d in days])
     SP.build_spells(settings, folder, "m")
     m = SP.monthly_chain_prices(settings, "m", 1)
-    assert list(m.typical) == [4.0, 5.0, 5.0] and set(m.columns) == {"month", "vendor", "typical", "low", "high"}
+    assert list(m.typical) == [4.0, 4.5, 5.0] and set(m.columns) == {"month", "vendor", "typical", "low", "high"}
+    assert list(SP.monthly_chain_prices(settings, "m", 1, smooth_months=1).typical) == [4.0, 5.0, 5.0]
+    pos = SP.end_label_positions({"Woolworths": 9.28, "New World": 9.28, "PAK'nSAVE": 8.79}, min_gap=0.25)
+    assert pos["PAK'nSAVE"] == 8.79 and abs(pos["New World"] - pos["Woolworths"]) >= 0.25
     assert SP.headline(m) == "Typical price $4.00 in Jan 2026 → $5.00 in Mar 2026 (+25%)"
     assert SP.monthly_chain_prices(settings, "m", 1, vendors=["New World"]).empty

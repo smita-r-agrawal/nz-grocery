@@ -24,7 +24,9 @@ nz-grocery/
 │   ├── 03_basket_demo.ipynb
 │   ├── 04_pull_from_robot.ipynb
 │   ├── 05_compare_days.ipynb
-│   └── 06_staples_history.ipynb
+│   ├── 06_staples_history.ipynb   build: staples, history, price changes, special check (skips what's done)
+│   ├── 07_my_basket.ipynb         my list at my stores, with and without loyalty cards
+│   └── 08_staples_stories.ipynb   stories: reads what 06 built, runs in seconds
 ├── apps/
 │   ├── gradio_app/         (later) the web app
 │   └── mobile/             (later) notes for the phone app

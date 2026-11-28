@@ -38,6 +38,7 @@ UNLISTED = "closed or unlisted store"
 # Not a fixed list of chains: the data decides, every run.
 MIN_MATCH_PCT = 90.0
 MAX_NONE_PCT = 10.0
+MIN_COMPARED = 500        # too few comparisons (e.g. one store) can't show a chain's history is reliable
 
 
 def spells_dir(s: Settings, name: str) -> Path:
@@ -208,21 +209,27 @@ def check_against_snapshot(s: Settings, name: str, day: str, carry_current: bool
 
 
 def chain_reliability(check: pd.DataFrame, min_match: float = MIN_MATCH_PCT,
-                      max_none: float = MAX_NONE_PCT) -> pd.DataFrame:
+                      max_none: float = MAX_NONE_PCT, min_compared: int = MIN_COMPARED) -> pd.DataFrame:
     """Which chains' history can be trusted, decided by the data in `check` (from check_against_snapshot).
 
     A chain is reliable when its history matches one of the shelf prices at least `min_match` % of the time
-    and matches none of them at most `max_none` % of the time. Stores no longer listed are never a chain.
+    and matches none of them at most `max_none` % of the time, over at least `min_compared` comparisons.
+    Stores no longer listed are never a chain.
     """
     cols = ["matches_regular_pct", "matches_special_pct", "matches_member_pct", "matches_shelf_pct",
             "matches_lowest_pct"]
     rows = []
     for _, r in check.iterrows():
         best = max(cols, key=lambda c: r[c])
-        ok = r["vendor"] != UNLISTED and r[best] >= min_match and r["matches_none_pct"] <= max_none
-        why = (f"history matches the {best.replace('matches_', '').replace('_pct', '')} price {r[best]:g}% of the time"
-               if ok else f"best match {r[best]:g}% (needs {min_match:g}%), no match {r['matches_none_pct']:g}% "
-                          f"(allowed {max_none:g}%)")
+        enough = r["compared"] >= min_compared
+        ok = r["vendor"] != UNLISTED and enough and r[best] >= min_match and r["matches_none_pct"] <= max_none
+        if ok:
+            why = f"history matches the {best.replace('matches_', '').replace('_pct', '')} price {r[best]:g}% of the time"
+        elif not enough:
+            why = f"only {int(r['compared'])} comparisons (needs {min_compared})"
+        else:
+            why = (f"best match {r[best]:g}% (needs {min_match:g}%), no match {r['matches_none_pct']:g}% "
+                   f"(allowed {max_none:g}%)")
         rows.append({"vendor": r["vendor"], "compared": r["compared"], "best_match": best.replace("matches_", "")
                      .replace("_pct", ""), "best_match_pct": r[best], "none_pct": r["matches_none_pct"],
                      "use_history": bool(ok), "why": why})
@@ -241,9 +248,13 @@ def log_reliability(rel: pd.DataFrame, s: Settings, name: str, check_day: str) -
 
 
 def monthly_chain_prices(s: Settings, name: str, product_id: int, start: str | None = None,
-                         vendors=None) -> pd.DataFrame:
+                         vendors=None, smooth_months: int = 3) -> pd.DataFrame:
     """For clean charts: per chain and month, the typical price (median) and the usual range (25th-75th
-    percentile) across stores and days, in dollars. One row per chain and month."""
+    percentile) across stores and days, in dollars. One row per chain and month.
+
+    smooth_months: a rolling median over this many months (the month and the ones before it), so specials
+    coming and going don't make the line jump. 1 = no smoothing.
+    """
     d = daily_prices(s, name, [product_id], start=start)
     if vendors is not None:
         d = d[d.vendor.isin(list(vendors))]
@@ -253,7 +264,25 @@ def monthly_chain_prices(s: Settings, name: str, product_id: int, start: str | N
     d["month"] = d.day.dt.to_period("M").dt.to_timestamp()
     g = d.groupby(["month", "vendor"]).price_cent
     out = pd.DataFrame({"typical": g.median(), "low": g.quantile(0.25), "high": g.quantile(0.75)}).div(100)
-    return out.reset_index()
+    out = out.reset_index().sort_values(["vendor", "month"])
+    if smooth_months > 1:
+        for c in ["typical", "low", "high"]:
+            out[c] = (out.groupby("vendor")[c]
+                      .transform(lambda x: x.rolling(smooth_months, min_periods=1).median()).round(2))
+    return out.reset_index(drop=True)
+
+
+def end_label_positions(last_prices: dict, min_gap: float) -> dict:
+    """Spread the price labels at the end of a line chart so they don't overlap (at least `min_gap` apart)."""
+    order = sorted(last_prices, key=lambda k: last_prices[k])
+    placed = {}
+    for k in order:
+        y = last_prices[k]
+        below = [placed[j] for j in placed]
+        if below and y < max(below) + min_gap:
+            y = max(below) + min_gap
+        placed[k] = y
+    return placed
 
 
 def headline(monthly: pd.DataFrame) -> str:

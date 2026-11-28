@@ -251,3 +251,17 @@ def save(df: pd.DataFrame, s: Settings, name: str) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out, index=False)
     return out
+
+
+def load(s: Settings, name: str) -> pd.DataFrame:
+    """The saved special check from notebook 06 (every drop checked), for story notebooks."""
+    p = s.root / "processed" / "specials_check" / f"{name}.parquet"
+    if not p.exists():
+        raise FileNotFoundError(f"No saved special check for {name}. Run notebook 06 first.")
+    return pd.read_parquet(p)
+
+
+def settings_used() -> dict:
+    """The check's settings, so notebook 06 can tell when they change and the check must re-run."""
+    return {"about_usual_pct": ABOUT_USUAL_PCT, "rise_lookback_days": RISE_LOOKBACK_DAYS,
+            "windows": windows_table().to_dict("records")}
