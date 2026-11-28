@@ -225,3 +225,38 @@ def test_drive_summary_counts_only_date_folders_as_days(tmp_path):
     (tmp_path / "raw" / "history" / "f.parquet").write_bytes(b"x" * 2_000_000)
     st = history_status(s)
     assert st["days"] == 2 and st["latest"] == "2026-11-28" and st["other_folders_mb"] == 2.0
+
+
+def test_name_count_is_shown_and_used_for_price_and_till():
+    """New World 'Avocado 5 Pack' (size field '3pk') at $5.99: $1.20 each, 3 cost $3.59, one pack at the till."""
+    import pandas as pd
+    from nzgrocery.pricing.shopping_list import ListItem, price_frames
+    p = _products([(1, "Avocado 5 Pack", "", "3pk", "ea", "avocados")])
+    prices = pd.DataFrame({"store_id": [9], "product_id": [1], "original_price_cent": [599],
+                           "sale_price_cent": [None], "club_price_cent": [None]})
+    stores = pd.DataFrame({"store_id": [9], "store_name": ["New World Test"], "vendor": ["New World"]})
+    r = price_frames([ListItem("Avocados (3)", include="avocado", basis="per_item", amount=3)], p, prices, stores, set())
+    line = r.lines.iloc[0]
+    assert line.unit_price == 1.20 and line.cost == 3.59 and line.packs_to_buy == 1 and line.till_cost == 5.99
+    assert line.pack_contents == "5 from the name (size field says 3: name used)"
+    assert r.best_per_item.iloc[0].pack_contents == line.pack_contents
+
+
+def test_weights_buy_the_nearest_whole_pack():
+    """1kg of bananas = one 850g bunch (not two); 1kg of oats = one 1.5kg bag; 2kg of oats from 750g bags = 3 bags."""
+    import pandas as pd
+    from nzgrocery.pricing.shopping_list import ListItem, price_frames
+    p = _products([(1, "Bobby Bananas Bunch", "", "850g", "ea", "bananas"),
+                   (2, "Rolled Oats", "", "1.5kg", "ea", "oats"),
+                   (3, "Rolled Oats Small", "", "750g", "ea", "porridge")])
+    prices = pd.DataFrame({"store_id": [9] * 3, "product_id": [1, 2, 3], "original_price_cent": [459, 449, 299],
+                           "sale_price_cent": [None] * 3, "club_price_cent": [None] * 3})
+    stores = pd.DataFrame({"store_id": [9], "store_name": ["New World Test"], "vendor": ["New World"]})
+    items = [ListItem("Bananas", include="banana", basis="per_kg"),
+             ListItem("Oats", include="oats", categories="^oats$", basis="per_kg"),
+             ListItem("Oats 2kg", include="oats", categories="porridge", basis="per_kg", amount=2)]
+    L = price_frames(items, p, prices, stores, set()).lines.set_index("item")
+    assert L.loc["Bananas", "packs_to_buy"] == 1 and L.loc["Bananas", "till_cost"] == 4.59
+    assert L.loc["Bananas", "pack_contents"] == "850g"
+    assert L.loc["Oats", "packs_to_buy"] == 1 and L.loc["Oats", "till_cost"] == 4.49
+    assert L.loc["Oats 2kg", "packs_to_buy"] == 3 and L.loc["Oats 2kg", "till_cost"] == 8.97

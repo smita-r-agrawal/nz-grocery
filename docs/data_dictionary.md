@@ -242,7 +242,8 @@ Prices are the robot's snapshot for that day, specials and member prices include
 | unit_price, unit | Price per kg or per item, for flexible items compared that way |
 | amount | How many units I want (e.g. 3 avocados) |
 | cost / cost_without_cards | What this line costs me per unit (e.g. 3 of a 5-pack), with / without my cards |
-| packs_to_buy | Whole packs needed for the amount (blank when sold by weight) |
+| pack_contents | What one pack holds, as used for the price: a count (from the name, which wins over the size field), grams, or "sold by weight" |
+| packs_to_buy | Whole packs to buy: counts round up; weights take the nearest pack, at least one (blank when sold loose by weight) |
 | till_cost | What I'd pay at the till for this line: whole packs, or the weight I need |
 | choices_here | How many products at this store fit the rule |
 

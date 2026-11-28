@@ -138,21 +138,32 @@ def candidates(item: ListItem, products: pd.DataFrame) -> pd.DataFrame:
         sold_by_kg = c.unit.fillna("").str.lower().eq("kg")
         c["grams"] = [1000.0 if kg else _grams(t) for kg, t in zip(sold_by_kg, c["size"])]
         c["sold_by_weight"] = sold_by_kg.values
+        c["pack_contents"] = ["sold by weight" if kg else (f"{g:g}g" if g else None)
+                              for kg, g in zip(sold_by_kg, c["grams"])]
         c = c[c.grams.notna()]
     elif item.basis == "per_item":
-        pieces = []
+        pieces, notes = [], []
         for nm, t, u in zip(c.name.fillna(""), c["size"], c.unit.fillna("")):
             m = _COUNT_IN_NAME.search(nm.lower())    # the name's count wins over the size field ("5 Pack" vs "3pk")
             p = parse_size(t if isinstance(t, str) else "")
             if m:
-                pieces.append(float(next(g for g in m.groups() if g)))
+                n = float(next(g for g in m.groups() if g))
+                pieces.append(n)
+                size_n = _COUNT_IN_NAME.search(t.lower()) if isinstance(t, str) else None
+                size_n = float(next(g for g in size_n.groups() if g)) if size_n else (p.qty if p.unit == "each" else None)
+                notes.append(f"{n:g} from the name" + (f" (size field says {size_n:g}: name used)"
+                                                         if size_n and size_n != n else ""))
             elif p.unit == "each" and p.qty:
                 pieces.append(p.qty)
+                notes.append(f"{p.qty:g} from the size")
             elif u.lower() == "ea" and not p.parsed:
                 pieces.append(1.0)                   # sold singly
+                notes.append("1, sold singly")
             else:
                 pieces.append(None)                  # weight only: count unknown, can't compare fairly
+                notes.append(None)
         c["pieces"] = pieces
+        c["pack_contents"] = notes
         c = c[c.pieces.notna()]
     return c
 
@@ -193,11 +204,14 @@ def _offer(row, retailer_group) -> Offer:
 
 
 def _packs(item: ListItem, r):
-    """Whole packs needed to get at least the amount (None when bought by weight: weigh what you need)."""
+    """Whole packs to buy. Counts (avocados): round UP, so I get at least the amount. Weights (bananas, oats):
+    the NEAREST whole pack, at least one (1kg of bananas = one 850g bunch). None when sold loose by weight."""
     if item.basis == "pack":
         return int(math.ceil(item.amount))
     if item.basis == "per_kg":
-        return None if getattr(r, "sold_by_weight", False) else int(math.ceil(item.amount * 1000 / r.grams - 1e-9))
+        if getattr(r, "sold_by_weight", False):
+            return None
+        return max(1, int(math.floor(item.amount * 1000 / r.grams + 0.5)))
     return int(math.ceil(item.amount / r.pieces - 1e-9))
 
 
@@ -251,6 +265,7 @@ def price_frames(items: list[ListItem], products: pd.DataFrame, prices: pd.DataF
                 "till_cost": round(_till_cents(item, r, unit, per) / 100, 2),
                 "cost_without_cards": round(per_wo * item.amount / 100, 2) if per_wo is not None else None,
                 "choices_here": int(len(sp)),
+                "pack_contents": getattr(r, "pack_contents", None) if item.basis != "pack" else None,
             })
     lines = pd.DataFrame(rows)
     if lines.empty:
@@ -283,7 +298,7 @@ def price_frames(items: list[ListItem], products: pd.DataFrame, prices: pd.DataF
     summ["items_compared"] = len(found_everywhere)
 
     best = lines.loc[lines.groupby("item").cost.idxmin(),
-                     ["item", "amount", "store_name", "vendor", "product", "size", "cost", "rule"]]
+                     ["item", "amount", "store_name", "vendor", "product", "size", "pack_contents", "cost", "rule"]]
     order = {i.label: k for k, i in enumerate(items)}
     best = best.sort_values("item", key=lambda x: x.map(order)).reset_index(drop=True)
 
@@ -403,7 +418,10 @@ GLOSSARY = [
     ("unit_price", "Price per kg or per item, used to pick the cheapest choice fairly for flexible items."),
     ("rule", "Which price applied: regular, sale (special) or member (loyalty card)."),
     ("choices_here", "How many products fitting the item this store had: more choice, better odds of a cheap one."),
-    ("packs_to_buy", "Whole packs of the chosen product needed for the amount on your list (blank when sold by weight)."),
+    ("pack_contents", "What one pack holds, as used for the per-unit price: a count (and whether it came from the name "
+                      "or the size; the name wins when they disagree), grams, or 'sold by weight'."),
+    ("packs_to_buy", "Whole packs to buy: counts round up (at least the amount); weights take the nearest pack, at least one. "
+                     "Blank when sold loose by weight."),
     ("till_cost", "What you'd actually pay at the till for that line: whole packs, or the weight you need."),
     ("comparable_at_till", "The fair-comparison items at till prices (whole packs), with your cards."),
     ("extra_vs_cheapest", "In savings_breakdown: how much more an item costs at this store than at the cheapest store "
