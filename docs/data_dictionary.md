@@ -53,7 +53,10 @@ Things to know:
 
 ## Staples list (`reference/staples_<version>.csv`)
 
-**One row = one product chosen as an everyday Kiwi kitchen staple.** About 500 products across ~37 groups.
+**One row = one product chosen as an everyday Kiwi kitchen staple.** 500 products across 38 groups.
+
+Versions: **v1** (23 Nov) matched product names only and let in look-alikes sold everywhere (body wash, chips,
+deodorant), so it isn't used. **v2** (28 Nov) needs the name AND one of the group's grocer.nz categories.
 
 Built by: `nzgrocery.analysis.staples.build_staples_list`. Groups and their keyword rules: `features/staples.py`.
 
@@ -62,15 +65,17 @@ Built by: `nzgrocery.analysis.staples.build_staples_list`. Groups and their keyw
 | `chosen_from_day` | The saved day whose prices were used to rank products. |
 | `aisle`, `staple_group` | Where it sits, e.g. Dairy & eggs › Milk. |
 | `rank_in_group` | 1 = most widely stocked product in its group. |
-| `product_id`, `name`, `brand`, `size`, `category` | Product details from grocer.nz (`category` is one of its grocer.nz categories). |
+| `product_id`, `name`, `brand`, `size` | Product details from grocer.nz. |
+| `category` | One of its grocer.nz categories (the first alphabetically, for display only). |
+| `categories` | All its grocer.nz categories, joined with " \| ". This is what the category rule checks. |
 | `stores`, `chains`, `chain_list` | How many stores and chains sold it on `chosen_from_day`. My stand-in for popularity: there's no sales data. |
 | `is_store_brand` | True for confirmed home brands (Pams, Macro, Woolworths…). |
 
-| `popular` | True if stocked in at least 60% of the stores the group's top product reaches (in practice: sold widely across both big groups). |
+| `popular` | True if stocked in at least 95% of the stores the group's top product reaches. |
 
-Rules: most widely stocked first; a flexible brand limit (popular products always stay; otherwise at most 3 per
-brand in a group; unbranded produce isn't limited); group sizes scaled to total 500. Plant-based milks are their
-own group, so dairy and plant milks can be compared. A saved version is never overwritten: changes go into a new version.
+Rules: name AND category must fit the group; most widely stocked first; a flexible brand limit (at most 3 per brand
+in a group, or up to 6 for popular products; unbranded produce isn't limited); group sizes scaled to total 500.
+Plant-based milks are their own group, so dairy and plant milks can be compared. A saved version is never overwritten: changes go into a new version.
 
 ---
 

@@ -4,6 +4,12 @@ Each group says which product names belong to it (include) and which look-alikes
 e.g. "milk" yes, "milk chocolate" and "coconut milk" no. Names are matched in lower case.
 A product joins the FIRST group it matches, so more specific groups come first.
 
+Version 2 (28 Nov 2026): names alone let in look-alikes that are sold everywhere (Milk & Honey body wash,
+Doritos Cheese Supreme, roll-on deodorants, Banana Boat sunscreen). So each group also lists the grocer.nz
+CATEGORIES it may come from (`categories`, a pattern matched against ALL of a product's category names).
+A product must match its name rule AND sit in one of the group's categories. When category names aren't
+available, the name rule is used alone.
+
 `target` is the group's relative weight: the selection scales all targets so they add up to the list size
 (500 by default), and hands any spare places from small groups to the others.
 The selection itself (most widely stocked first) lives in analysis/staples.py.
@@ -26,6 +32,7 @@ class StapleGroup:
     include: str
     exclude: str = ""
     target: int = 9
+    categories: str = ""          # grocer.nz category names it may come from (lower case pattern)
 
 
 _SWEET = r"chocolate|choc\b|lolly|lollies|candy|biscuit|cookie|cake|bar\b|bars\b|ice ?cream|flavou?red"
@@ -37,18 +44,21 @@ STAPLES: list[StapleGroup] = [
                 rf"{_SWEET}|powder|yoghurt|ice|chips|shampoo|conditioner|body|wash|lotion|soap|cereal|biscuit", 12),
     StapleGroup("Milk", "Dairy & eggs", r"\bmilk\b",
                 rf"{_SWEET}|coconut|almond|oat\b|oat milk|soy|rice milk|powder|condensed|evaporated|shake|"
-                r"arrowroot|bottle|formula|toddler|infant|kids|custard|bread|buttermilk|goat|pet|cat|dog", 18),
+                r"arrowroot|bottle|formula|toddler|infant|kids|custard|bread|buttermilk|goat|pet|cat|dog|coffee|thistle|tea\\b|"
+                r"probiotic|yakult|dessert|body|hand wash|wash", 18),
     StapleGroup("Butter", "Dairy & eggs", r"\bbutter\b",
                 rf"{_SWEET}|peanut|nut butter|buttermilk|chicken|beans|cashew|almond|garlic butter|popcorn|shea|body", 10),
     StapleGroup("Cheese", "Dairy & eggs", r"\bcheese\b|cheddar|\bedam\b|colby|mozzarella|parmesan|feta",
-                rf"{_SWEET}|cream cheese|cracker|snack|pizza|cheesecake|macaroni|sauce|toastie|pie\b|scone|twist|ball", 16),
+                rf"{_SWEET}|cream cheese|cracker|snack|pizza|cheesecake|macaroni|sauce|toastie|pie\b|scone|twist|ball|"
+                r"sausage|corn chips|muffin|pasta bake", 16),
     StapleGroup("Yoghurt", "Dairy & eggs", r"yogh?urt",
                 rf"{_SWEET}|coated|raisin|dog|cat|bites|drops|tube", 10),
     StapleGroup("Cream & sour cream", "Dairy & eggs", r"\bcream\b",
                 rf"{_SWEET}|ice|cheese|sunscreen|moistur|hand|face|body|shaving|soup|corn|crackers|biscuits|filled|"
                 r"cream of|creamy|whip.*spray|eclair|puff", 6),
     StapleGroup("Eggs", "Dairy & eggs", r"\beggs?\b",
-                rf"{_SWEET}|easter|creme|cadbury|kinder|surprise|noodle|replacer|mayo|custard|pasta|plant|eggplant", 14),
+                rf"{_SWEET}|easter|creme|cadbury|kinder|surprise|noodle|nodlle|replacer|mayo|custard|pasta|plant|eggplant|"
+                r"fried rice|lice|pie\b|pastry", 14),
     # Bakery
     StapleGroup("Bread", "Bakery", r"\bbread\b|\bloaf\b|toast slice|sandwich",
                 rf"{_SWEET}|crumbs|mix|maker|garlic bread|flour|banana bread|bread ?sticks|frozen|pudding|knife|bin\b", 20),
@@ -65,7 +75,7 @@ STAPLES: list[StapleGroup] = [
     # Pantry: staples
     StapleGroup("Rice", "Pantry", r"\brice\b",
                 rf"crackers?|cakes?|snack|bubbles|bran|paper|noodle|milk|pudding|vinegar|wine|flour|chips|thins|"
-                r"puffs|cereal|crisp|risotto kit|seasoning|bites|{_SWEET}", 12),
+                r"puffs|cereal|crisp|risotto kit|seasoning|bites|flavour mix|dog|cat\b|{_SWEET}", 12),
     StapleGroup("Pasta & noodles", "Pantry", r"pasta|spaghetti|penne|fettuccine|macaroni|lasagne|fusilli|"
                 r"spirals|noodles?|ramen",
                 r"sauce|soup|salad|meal|kit|bake|cup\b|snack|cheese|pot\b", 14),
@@ -83,7 +93,8 @@ STAPLES: list[StapleGroup] = [
     StapleGroup("Salt, pepper & spices", "Pantry", r"\bsalt\b|pepper|\bspice|cinnamon|cumin|paprika|turmeric|"
                 r"mixed herbs|oregano|garlic powder|curry powder",
                 r"chips|crisps|crackers|nuts|bath|epsom|bell pepper|capsicum|pepperoni|peppermint|steak|"
-                r"sauce|salt ?& ?vinegar|salted|cookies?|caramel|grinder refill set", 14),
+                r"sauce|salt ?& ?vinegar|salted|cookies?|caramel|grinder refill set|tuna|fish|fillets|ham\b|peanut|"
+                r"stock|crispbread|soup|baby|jalapeno|nacho", 14),
     StapleGroup("Cooking oil", "Pantry", r"\boil\b|olive oil|canola|rice bran oil|sunflower oil",
                 r"tuna|sardine|in oil|fish oil|essential|body|baby|massage|hair|engine|motor|spray tan|lamp|capsule", 10),
     StapleGroup("Canned tomatoes & beans", "Pantry", r"tomatoes|baked beans|kidney beans|chickpeas|"
@@ -93,12 +104,13 @@ STAPLES: list[StapleGroup] = [
                 r"fresh|fillet|cat|dog|pet|sushi|smoked salmon|frozen|kg\b|portion", 10),
     StapleGroup("Spreads", "Pantry", r"peanut butter|\bjam\b|\bhoney\b|marmite|vegemite|nutella|marmalade",
                 rf"chocolate bar|biscuit|cookie|bar\b|bars\b|ice cream|lolly|cereal|chicken|soy|mustard|"
-                r"cough|lozenge|throat|face|hand", 14),
+                r"cough|lozenge|throat|face|hand|ham\b|sausage|body|wash|syrup|nougat", 14),
     StapleGroup("Sauces & stock", "Pantry", r"tomato sauce|tomato ketchup|soy sauce|\bstock\b|gravy|"
                 r"mayonnaise|\bmayo\b|vinegar|bbq sauce|sweet chilli",
                 r"chips|crisps|crackers|noodles|salt ?& ?vinegar|pot\b|cubes? holder", 14),
     # Meat and fish
-    StapleGroup("Mince", "Meat", r"\bmince\b", r"pie|pies|sausage|meal|dog|cat|pet|lasagne|plant|vegetarian", 10),
+    StapleGroup("Mince", "Meat", r"\bmince\b", r"pie|pies|sausage|meal|dog|cat|pet|lasagne|plant|vegetarian|fruit|"
+                r"savouries|simmer|recipe base", 10),
     StapleGroup("Chicken", "Meat", r"chicken", r"soup|stock|noodle|flavou?r|chips|crisps|crackers|salt|pie|pies|"
                 r"sauce|dog|cat|pet|nuggets? sauce|spice|seasoning|gravy|instant|cup", 14),
     StapleGroup("Sausages & bacon", "Meat", r"sausages?|\bbacon\b|saveloys?|cheerios|frankfurters?|\bham\b",
@@ -137,22 +149,82 @@ STAPLES: list[StapleGroup] = [
 ]
 
 
+# Which grocer.nz categories each group may come from. Patterns are matched (lower case) against every category
+# a product sits in, joined with " | ". Built from the categories seen in the first staples review (28 Nov 2026);
+# check notebook 06's category check after any change.
+CATEGORY_RULES = {
+    "Plant-based milk": r"milk|dairy free|dairy & lactose free|coconut cream",
+    "Milk": r"fresh milk|long life milk|dairy & lactose free|lactose free",
+    "Butter": r"butter & spreads|^butter|\| butter|dairy & lactose free",
+    "Cheese": r"cheese(?! ?cake)",
+    "Yoghurt": r"yogh?urt",
+    "Cream & sour cream": r"sour cream|cr[eè]me fra[iî]che|reduced cream|fresh cream|^cream|\| cream",
+    "Eggs": r"\beggs\b",
+    "Bread": r"bread \(sliced\)|sliced bread|white bread|wholemeal|grain & seeded|rye|sourdough|fruit bread|^bread|\| bread",
+    "Wraps & rolls": r"wraps|flat ?breads?|rolls|buns|bagels|pita",
+    "Flour": r"\bflour",
+    "Sugar": r"sugar & sweeteners|^sugar|\| sugar|icing",
+    "Baking basics": r"yeast & raising|cooking chocolate & cocoa|baking|icing & decorating|flavouring|essence|syrup",
+    "Rice": r"^rice|\| rice|rice & grains|grains",
+    "Pasta & noodles": r"pasta(?! sauce)(?! meals)|noodle",
+    "Oats & cereal": r"cereal|muesli|oats|porridge|breakfast",
+    "Tea": r"\btea\b|teas\b",
+    "Coffee": r"coffee",
+    "Biscuits & crackers": r"biscuits|cookies|crackers",
+    "Salt, pepper & spices": r"salt, pepper|herbs & spices|spices|seasoning",
+    "Cooking oil": r"(?<!scalp )\boil\b|oils\b|cooking oil",
+    "Canned tomatoes & beans": r"canned|tinned|baked beans|beans & legumes|legumes|tomato paste|tomatoes, cucumber|pasta sauce",
+    "Canned fish": r"canned tuna|canned fish|canned seafood|tuna & seafood|canned salmon",
+    "Spreads": r"jam|marmalade|honey|nut spreads|marmite|vegemite|savoury spreads|sweet spreads",
+    "Sauces & stock": r"\bstock\b|gravy|vinegar|soy & asian|mayonnaise|tomato & table sauces|table sauces|sauces",
+    "Mince": r"mince",
+    "Chicken": r"whole chicken|chicken pieces|free range chicken|chicken breast|chicken thigh|^chicken|\| chicken|poultry",
+    "Sausages & bacon": r"sausages|bacon|ham & shaved meat|shaved meat|deli meats",
+    "Beef, lamb & pork": r"\bbeef\b|\blamb\b|\bpork\b|steak|roasts?\b|chops",
+    "Bananas": r"banana",
+    "Apples & pears": r"\bapples\b|\bpears\b",
+    "Citrus & kiwifruit": r"citrus|oranges|mandarins|lemons|limes|kiwifruit",
+    "Potatoes & kumara": r"potato & kumara|potatoes|kumara",
+    "Onions & garlic": r"onions|garlic|leeks",
+    "Carrots, pumpkin & roots": r"carrots|root vegetables|pumpkin|squash|beetroot",
+    "Tomatoes & salad veg": r"tomatoes, cucumber|lettuce|salad leaves|cucumber|capsicum",
+    "Greens & brassicas": r"broccoli|cauliflower|cabbage|leafy greens|spinach|eggplant & courgette|courgette|beans & peas",
+    "Avocados & other fruit": r"avocado|grapes|berries|pineapple|mango|melons?|stone fruit|tropical fruit|fresh fruit",
+    "Frozen veg": r"frozen vegetables|mixed vegetables|frozen peas|other frozen vegetables|frozen veg",
+}
+
+
+def _with_categories(groups: list[StapleGroup]) -> list[StapleGroup]:
+    from dataclasses import replace
+    return [replace(g, categories=CATEGORY_RULES.get(g.name, g.categories)) for g in groups]
+
+
+STAPLES = _with_categories(STAPLES)
+
+
 def _validate(groups: list[StapleGroup]) -> None:
     names = [g.name for g in groups]
     if len(names) != len(set(names)):
         raise ValueError("Two staple groups share a name.")
     for g in groups:
-        re.compile(g.include), re.compile(g.exclude or "^$")
+        re.compile(g.include), re.compile(g.exclude or "^$"), re.compile(g.categories or "^$")
 
 
 _validate(STAPLES)
 TOTAL_TARGET = sum(g.target for g in STAPLES)
 
 
-def match_staples(names: pd.Series, groups: list[StapleGroup] | None = None) -> pd.DataFrame:
-    """For each product name: which staple group it belongs to (or none), and that group's aisle."""
+def match_staples(names: pd.Series, groups: list[StapleGroup] | None = None,
+                  categories: pd.Series | None = None) -> pd.DataFrame:
+    """For each product: which staple group it belongs to (or none), and that group's aisle.
+
+    names:      product names.
+    categories: optional, all of each product's grocer.nz category names joined with " | ". When given,
+                a product must also sit in one of its group's categories.
+    """
     groups = groups or STAPLES
     t = names.fillna("").astype(str).str.lower()
+    cats = categories.fillna("").astype(str).str.lower() if categories is not None else None
     group = pd.Series(pd.NA, index=names.index, dtype="object")
     aisle = pd.Series(pd.NA, index=names.index, dtype="object")
     for g in groups:
@@ -160,6 +232,8 @@ def match_staples(names: pd.Series, groups: list[StapleGroup] | None = None) -> 
         hit = free & t.str.contains(g.include, regex=True)
         if g.exclude:
             hit &= ~t.str.contains(g.exclude, regex=True)
+        if cats is not None and g.categories:
+            hit &= cats.str.contains(g.categories, regex=True)
         group[hit] = g.name
         aisle[hit] = g.aisle
     return pd.DataFrame({"staple_group": group, "aisle": aisle}, index=names.index)

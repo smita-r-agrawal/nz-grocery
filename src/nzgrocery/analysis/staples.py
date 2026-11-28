@@ -1,16 +1,17 @@
 """Pick the Kiwi kitchen staples list: about 500 everyday products to follow closely.
 
 How a product is chosen:
-  1. Its name matches a staple group (features/staples.py), e.g. Milk, Bread, Eggs.
+  1. Its name matches a staple group (features/staples.py), e.g. Milk, Bread, Eggs, AND it sits in one of
+     that group's grocer.nz categories (e.g. Milk needs "Fresh Milk" or "Long Life Milk").
   2. Within each group, the most widely stocked products come first: the number of stores selling it
      on the chosen day. There's no sales data, so how widely a product is stocked is my stand-in for
      how popular it is.
-  3. A flexible brand limit: a brand gets at most `max_per_brand` of a group's less popular products,
-     so one brand can't fill a group and home brands get a fair look. But a product stocked in at least
-     `popular_share` of the stores the group's top product reaches is "popular" and always welcome,
-     however many of that brand are already in. Unbranded products (mostly fresh produce) aren't limited.
-     The default 0.6 means "sold widely across both big groups": one group alone tops out around 263 of
-     471 stores (Woolworths NZ) or 207 (Foodstuffs), so a single-group product can't clear the bar.
+  3. A flexible brand limit: normally at most `max_per_brand` (3) products from one brand per group, so one
+     brand can't fill a group and home brands get a fair look. A product stocked in at least `popular_share`
+     (95%) of the stores the group's top product reaches is "popular" and may take its brand past 3, up to
+     `max_per_brand_popular` (6). Unbranded products (mostly fresh produce) aren't limited.
+     (v1 used 60% with no ceiling: nearly every staple is sold by both big groups, so everything counted as
+     popular and the limit never applied, e.g. 10 Sealord tuna cans.)
   4. Group targets are scaled to add up to `size`; places a small group can't fill are shared out
      round-robin to groups that still have good candidates.
 
@@ -53,9 +54,11 @@ def products_with_reach(s: Settings, day: str) -> pd.DataFrame:
         leaf = ("and c.id not in (select parent_id from public_collection_hierarchy)"
                 if "public_collection_hierarchy" in tables else "")
         cats = con.execute(f"""
-            select m.product_id, min(c.name) as category
+            select m.product_id,
+                   min(c.name) filter (where true {leaf}) as category,
+                   string_agg(distinct c.name, ' | ' order by c.name) as categories
             from public_collection_members m join public_collections c on c.id = m.collection_id
-            where true {leaf} group by 1""").df()
+            group by 1""").df()
         products = products.merge(cats, on="product_id", how="left")
     con.close()
 
@@ -77,20 +80,22 @@ def products_with_reach(s: Settings, day: str) -> pd.DataFrame:
 
 def select_staples(candidates: pd.DataFrame, size: int = 500, max_per_brand: int = 3,
                    exclude_ids=(), groups: list[StapleGroup] | None = None,
-                   popular_share: float = 0.6) -> tuple[pd.DataFrame, pd.DataFrame]:
+                   popular_share: float = 0.95, max_per_brand_popular: int = 6) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Choose the list from products that have name, brand, stores and chains columns.
 
     Returns (the list, a per-group summary of target vs chosen).
     """
     groups = groups or STAPLES
     c = candidates[~candidates.product_id.isin(set(exclude_ids))].copy()
-    c = pd.concat([c, match_staples(c.name, groups)], axis=1).dropna(subset=["staple_group"])
+    cats = c["categories"] if "categories" in c.columns else None
+    c = pd.concat([c, match_staples(c.name, groups, cats)], axis=1).dropna(subset=["staple_group"])
     c = c.sort_values(["stores", "chains", "name"], ascending=[False, False, True])
     # flexible brand limit: popular products always stay; the limit applies to the rest of a brand's products
     brand_key = c.brand.fillna("").str.strip().str.lower()
     c["popular"] = c.stores >= popular_share * c.groupby("staple_group").stores.transform("max")
     c["brand_rank"] = c.assign(_b=brand_key).groupby(["staple_group", "_b"]).cumcount()
-    c = c[(brand_key == "") | c.popular | (c.brand_rank < max_per_brand)]
+    c = c[(brand_key == "") | (c.brand_rank < max_per_brand)
+          | (c.popular & (c.brand_rank < max_per_brand_popular))]
 
     quotas = _quotas(groups, size)
     pools = {g.name: c[c.staple_group == g.name] for g in groups}
@@ -109,7 +114,7 @@ def select_staples(candidates: pd.DataFrame, size: int = 500, max_per_brand: int
     order = {g.name: i for i, g in enumerate(groups)}
     chosen = chosen.sort_values(["staple_group", "rank_in_group"], key=lambda s: s.map(order) if s.name == "staple_group" else s)
     cols = ["aisle", "staple_group", "rank_in_group", "product_id", "name", "brand", "size", "category",
-            "stores", "chains", "chain_list", "popular", "is_store_brand"]
+            "categories", "stores", "chains", "chain_list", "popular", "is_store_brand"]
     chosen = chosen[[c for c in cols if c in chosen.columns]].reset_index(drop=True)
 
     summary = pd.DataFrame([{"aisle": g.aisle, "staple_group": g.name, "target": quotas[g.name],
@@ -118,11 +123,12 @@ def select_staples(candidates: pd.DataFrame, size: int = 500, max_per_brand: int
 
 
 def build_staples_list(s: Settings, day: str | None = None, size: int = 500, max_per_brand: int = 3,
-                       exclude_ids=(), popular_share: float = 0.6) -> tuple[pd.DataFrame, pd.DataFrame]:
+                       exclude_ids=(), popular_share: float = 0.95,
+                       max_per_brand_popular: int = 6) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Pick the list from a saved day (default: the latest). Returns (list, summary)."""
     day = day or saved_days(s)[-1]
     lst, summary = select_staples(products_with_reach(s, day), size, max_per_brand, exclude_ids,
-                                  popular_share=popular_share)
+                                  popular_share=popular_share, max_per_brand_popular=max_per_brand_popular)
     lst.insert(0, "chosen_from_day", day)
     return lst, summary
 
@@ -150,3 +156,29 @@ def chain_mix(df: pd.DataFrame) -> pd.DataFrame:
         "sold_by_both_big_groups": [int(groups.map(lambda g: {"Foodstuffs", "Woolworths NZ"} <= set(g)).sum())],
         "median_stores": [int(df.stores.median())],
     })
+
+
+def category_check(candidates: pd.DataFrame, groups: list[StapleGroup] | None = None, top: int = 8) -> pd.DataFrame:
+    """For tuning the rules: which grocer.nz categories each group's NAME matches come from, and which pass.
+
+    One row per group and category: how many products match the group's name rule from that category, and
+    whether the group's category rule lets that category in. Look for real staples in 'kept = False' rows
+    (the category rule is too strict) and look-alikes in 'kept = True' rows (too loose).
+    """
+    groups = groups or STAPLES
+    names_only = match_staples(candidates.name, groups)
+    rows = []
+    c = candidates.assign(staple_group=names_only.staple_group).dropna(subset=["staple_group"])
+    for g in groups:
+        sub = c[c.staple_group == g.name]
+        if sub.empty:
+            continue
+        cat = sub.category.fillna("(none)") if "category" in sub else pd.Series("(none)", index=sub.index)
+        allcats = sub["categories"].fillna("").str.lower() if "categories" in sub else cat.str.lower()
+        kept = allcats.str.contains(g.categories, regex=True) if g.categories else pd.Series(True, index=sub.index)
+        tab = (pd.DataFrame({"category": cat, "kept": kept, "stores": sub.stores})
+               .groupby(["category", "kept"]).agg(products=("stores", "size"), widest_stocked=("stores", "max"))
+               .reset_index().sort_values("widest_stocked", ascending=False).head(top))
+        tab.insert(0, "staple_group", g.name)
+        rows.append(tab)
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()

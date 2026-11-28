@@ -28,9 +28,14 @@ def _build_mock(root):
         for b, n, s in items:
             pid += 1
             con.execute("insert into public_products values (?,?,?,?,?,null)", [pid, f"{b} {n}".strip(), b or None, "ea", s])
-    con.execute("create table public_collections(id int, name varchar, is_comparable boolean); insert into public_collections values (1,'Pantry',true),(2,'Dairy',true),(3,'Milk',true)")
-    con.execute("create table public_collection_hierarchy(parent_id int, child_id int); insert into public_collection_hierarchy values (2,3)")
+    con.execute("create table public_collections(id int, name varchar, is_comparable boolean); insert into public_collections values "
+                "(1,'Pantry',true),(2,'Dairy',true),(3,'Milk',true),(4,'Butter & Spreads',false),(5,'Eggs',false),"
+                "(6,'Fresh Milk',false),(7,'Apples',false),(8,'Bananas',false),(9,'Soft Drinks',false)")
+    con.execute("create table public_collection_hierarchy(parent_id int, child_id int); insert into public_collection_hierarchy values "
+                "(2,3),(2,4),(2,5),(3,6),(1,7),(1,8),(1,9)")
     con.execute("create table public_collection_members(collection_id int, product_id int); insert into public_collection_members select 1 + id % 3, id from public_products")
+    # realistic leaf categories, one per kind of item (Butter, Eggs, Milk, Apples, Bananas, Coke)
+    con.execute("insert into public_collection_members select 4 + (id - 1) % 6, id from public_products")
     for s in range(1, 7):
         con.execute(f"""copy (select now() updated_at, {s} store_id, id product_id, 499 + id * 10 original_price_cent,
             case when id % 4 = 0 then 399 end sale_price_cent, case when id % 5 = 0 then 350 end club_price_cent,

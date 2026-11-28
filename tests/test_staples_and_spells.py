@@ -63,6 +63,35 @@ def test_select_staples_excludes_ids():
     assert not {0, 1} & set(lst.product_id)
 
 
+def test_categories_keep_out_look_alikes():
+    names = pd.Series(["Anchor Blue Top Milk 2L", "Palmolive Body Wash Milk & Honey 1L", "Doritos Cheese Supreme",
+                       "Mainland Tasty Cheese 1kg", "Nivea Roll On Deodorant", "Tip Top Rolls Long 6 Pack"])
+    cats = pd.Series(["Dairy | Fresh Milk", "Body Wash & Scrubs", "Popcorn, Nuts & Savoury Snacks",
+                      "Cheese", "Roll On Deodorant", "Wraps & Flat Breads | Rolls & Buns"])
+    by_name = match_staples(names).staple_group.fillna("-").tolist()
+    by_both = match_staples(names, categories=cats).staple_group.fillna("-").tolist()
+    assert by_name == ["Milk", "-", "Cheese", "Cheese", "Wraps & rolls", "Wraps & rolls"]      # names alone
+    assert by_both == ["Milk", "-", "-", "Cheese", "-", "Wraps & rolls"]                      # name AND category
+
+
+def test_popular_brand_limit_has_a_ceiling():
+    rows = [{"product_id": i, "name": f"Tuna {i} 95g", "brand": "Sealord", "stores": 470 - i, "chains": 5,
+             "categories": "Canned Tuna & Seafood"} for i in range(10)]
+    rows += [{"product_id": 50 + i, "name": f"Tuna {i} 185g", "brand": f"Other{i}", "stores": 300, "chains": 4,
+              "categories": "Canned Tuna & Seafood"} for i in range(10)]
+    groups = [StapleGroup("Canned fish", "Pantry", r"tuna", "", 10, r"canned tuna")]
+    lst, _ = select_staples(pd.DataFrame(rows), size=10, groups=groups)
+    assert (lst.brand == "Sealord").sum() == 6            # popular, so past 3, but never past 6
+
+
+def test_category_check_shows_what_was_kept(settings):
+    from nzgrocery.analysis.staples import category_check, products_with_reach
+    run_snapshot(settings, day="2026-11-23")
+    cc = category_check(products_with_reach(settings, "2026-11-23"))
+    assert {"staple_group", "category", "kept", "products", "widest_stocked"} <= set(cc.columns)
+    assert cc[cc.staple_group == "Butter"].kept.all()
+
+
 def test_build_and_save_staples_list(settings):
     run_snapshot(settings, day="2026-11-23")
     lst, summary = build_staples_list(settings, size=10)
