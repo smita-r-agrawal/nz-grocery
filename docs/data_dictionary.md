@@ -62,7 +62,10 @@ canned fruit), sweeteners and cake mixes, and moves passata and tinned tomatoes 
 **v4** (28 Nov, Smita's calls): plain versions only where a plain one exists (butter not garlic butter, natural and
 Greek yoghurt, instant coffee not sachets, plain rice, tuna in water or oil, plain tinned tomatoes, fresh meat cuts
 not marinated or crumbed); pasta and noodles are separate groups (instant noodles stay, as most are flavoured);
-one Chesdale in cheese. **v4 is the one in use.** 39 groups.
+one Chesdale in cheese. 39 groups.
+**v5** (28 Nov): last clean-up from the v4 review (marinated, cooked or crumbed chicken and meat, ready meals,
+Nuttelex, flavoured and base yoghurts, mixed rice pouches, fruit snacks), and a fix that made whole-word rules
+like "can" and "dip" actually work. **v5 is the one in use.**
 
 Built by: `nzgrocery.analysis.staples.build_staples_list`. Groups and their keyword rules: `features/staples.py`.
 

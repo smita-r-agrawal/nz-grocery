@@ -116,6 +116,26 @@ def test_v4_plain_versions_split_pasta_noodles_and_one_chesdale():
     assert (lst.brand == "Chesdale").sum() == 1
 
 
+def test_whole_word_rules_really_work():
+    """Rules like \\bcan\\b must match the word 'can' (a slip once wrote them so they matched nothing)."""
+    import re
+    from nzgrocery.features import staples as S
+    for groups in (S.EXTRA_EXCLUDES, S.PLAIN_ONLY):
+        for name, pattern in groups.items():
+            assert "\\\\b" not in pattern, f"{name}: double-escaped word boundary"
+            re.compile(pattern)
+    rows = [("Pears Quarters No Added Sugar 400g Can", "Pears", "-"),
+            ("Pears Packham Loose", "Pears", "Apples & pears"),
+            ("Homestyle Dip Kumara & Cashew 200g", "Potato & Kumara", "-"),
+            ("Taylor Farms Sweet Kale Chopped Kit", "Spinach, Greens & Kale", "-"),
+            ("Sweet & Smoky The Chicken Rub Free Range Butterflied Chicken", "Free Range Chicken", "-"),
+            ("Thick & Creamy Unsweetened Greek Style Yogurt Base", "Yoghurt Bases", "-"),
+            ("Gopala Yoghurt Natural Standard", "Yoghurt & Dairy Food", "Yoghurt"),
+            ("Nuttelex Light Buttery Plant-Based Butter Alternative", "Dairy & Lactose Free", "-")]
+    g = match_staples(pd.Series([r[0] for r in rows]), categories=pd.Series([r[1] for r in rows])).staple_group
+    assert g.fillna("-").tolist() == [r[2] for r in rows]
+
+
 def test_popular_brand_limit_has_a_ceiling():
     rows = [{"product_id": i, "name": f"Tuna {i} 95g", "brand": "Sealord", "stores": 470 - i, "chains": 5,
              "categories": "Canned Tuna & Seafood"} for i in range(10)]

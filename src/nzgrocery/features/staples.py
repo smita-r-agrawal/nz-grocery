@@ -44,7 +44,7 @@ STAPLES: list[StapleGroup] = [
                 rf"{_SWEET}|powder|yoghurt|ice|chips|shampoo|conditioner|body|wash|lotion|soap|cereal|biscuit", 12),
     StapleGroup("Milk", "Dairy & eggs", r"\bmilk\b",
                 rf"{_SWEET}|coconut|almond|oat\b|oat milk|soy|rice milk|powder|condensed|evaporated|shake|"
-                r"arrowroot|bottle|formula|toddler|infant|kids|custard|bread|buttermilk|goat|pet|cat|dog|coffee|thistle|tea\\b|"
+                r"arrowroot|bottle|formula|toddler|infant|kids|custard|bread|buttermilk|goat|pet|cat|dog|coffee|thistle|tea\b|"
                 r"probiotic|yakult|dessert|body|hand wash|wash", 18),
     StapleGroup("Butter", "Dairy & eggs", r"\bbutter\b",
                 rf"{_SWEET}|peanut|nut butter|buttermilk|chicken|beans|cashew|almond|garlic butter|popcorn|shea|body", 10),
@@ -215,20 +215,30 @@ EXTRA_EXCLUDES = {
     "Onions & garlic": r"naan|roti|\bmeal\b|fine onion|powder",
     "Tomatoes & salad veg": r"\bcan\b|canned|passata|\btin\b|wraps?|providore|thick tomato juice|in juice",
     "Greens & brassicas": r"kimchi|\bkit\b|medley",
-    "Avocados & other fruit": r"sauce|pizza|baked|ready to eat|nibblish|snack|dessert|cream cheese|puffs|\\brice\\b",
+    "Avocados & other fruit": r"sauce|pizza|baked|ready to eat|nibblish|snack|dessert|cream cheese|puffs|\brice\b",
     # found in the v3 review (28 Nov 2026), list v4
     "Sugar": r"substitute|sweetener|stevia|monk fruit|replac",
 }
 _V4_MORE = {
-    "Chicken": r"chipees|cordon bleu|recipe base|ready to eat|\\bmeals?\\b|crunchy|crispy|sliced|shaved|kebab|"
+    "Chicken": r"chipees|cordon bleu|recipe base|ready to eat|\bmeals?\b|crunchy|crispy|sliced|shaved|kebab|"
                r"quick cook|chargrill|medley|fixx",
     "Beef, lamb & pork": r"chicken|rissoles?|patt(?:y|ies)|burger|sausage rolls?|shaved|wafer",
     "Greens & brassicas": r"bites|crispy",
     "Potatoes & kumara": r"roasters|southern|style",
     "Onions & garlic": r"marinated",
 }
-for _k, _v in _V4_MORE.items():
-    EXTRA_EXCLUDES[_k] = "|".join(x for x in [EXTRA_EXCLUDES.get(_k, ""), _v] if x)
+# found in the v4 review (28 Nov 2026), list v5
+_V5_MORE = {
+    "Chicken": r"wraps?|strips|bbq|\brub\b|maple|sage|hot roast|nibbles|memphis",
+    "Beef, lamb & pork": r"crumbed|focaccia|ready meal|lasagne",
+    "Butter": r"nuttelex|plant|alternative|margarine",
+    "Yoghurt": r"plum|doris|\bbase\b|easiyo",
+    "Rice": r"vegetables|quinoa",
+    "Avocados & other fruit": r"flats",
+}
+for _more in (_V4_MORE, _V5_MORE):
+    for _k, _v in _more.items():
+        EXTRA_EXCLUDES[_k] = "|".join(x for x in [EXTRA_EXCLUDES.get(_k, ""), _v] if x)
 # Plain versions only (Smita, 28 Nov 2026): where a plain version of a staple exists, flavoured versions are left
 # out, so the list tracks the basic item (butter, not garlic butter). Instant noodles stay: nearly all are flavoured,
 # and plain-only would leave just udon and egg noodles, which isn't what most people buy.
