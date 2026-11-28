@@ -231,3 +231,57 @@ def test_check_against_snapshot_finds_regular_price(settings, tmp_path):
     c = SP.check_against_snapshot(settings, "check", day)
     assert c.compared.sum() == len(snap)
     assert (c.matches_regular_pct == 100).all() and (c.matches_none_pct == 0).all()
+
+
+def test_spells_use_only_the_listed_products(settings, tmp_path):
+    """The history folder can hold files from an earlier list; only the current list's products are used."""
+    run_snapshot(settings, day="2026-11-23")
+    folder = tmp_path / "hist"
+    for pid in (1, 2, 3):
+        _write_history(folder, pid, [("2026-01-01 18:00:00+00", 1, 500), ("2026-01-02 18:00:00+00", 1, 450)])
+    summary = SP.build_spells(settings, folder, "only", products=pd.DataFrame({"product_id": [1, 3], "name": ["A", "C"]}))
+    assert summary["products"] == 2
+    got = duckdb.execute(f"select distinct product_id from {SP.spells_relation(settings, 'only')} order by 1").fetchall()
+    assert [g[0] for g in got] == [1, 3]
+
+
+def test_unlisted_stores_are_labelled(settings, tmp_path):
+    run_snapshot(settings, day="2026-11-23")
+    folder = tmp_path / "hist"
+    _write_history(folder, 1, [("2026-01-01 18:00:00+00", 1, 500), ("2026-01-01 18:00:00+00", 999, 500)])
+    SP.build_spells(settings, folder, "unl")
+    got = dict(duckdb.execute(f"select store_id, vendor from {SP.spells_relation(settings, 'unl')}").fetchall())
+    assert got[1] == "Woolworths" and got[999] == SP.UNLISTED
+
+
+def test_chain_reliability_lets_the_data_decide(settings, tmp_path):
+    check = pd.DataFrame([
+        {"vendor": "Woolworths", "compared": 1000, "matches_regular_pct": 60.5, "matches_special_pct": 31.9,
+         "matches_member_pct": 4.9, "matches_shelf_pct": 92.3, "matches_lowest_pct": 97.2, "matches_none_pct": 2.7},
+        {"vendor": "Fresh Choice", "compared": 400, "matches_regular_pct": 61.9, "matches_special_pct": 2.5,
+         "matches_member_pct": 0.0, "matches_shelf_pct": 31.1, "matches_lowest_pct": 31.1, "matches_none_pct": 35.6},
+        {"vendor": SP.UNLISTED, "compared": 50, "matches_regular_pct": 99, "matches_special_pct": 0,
+         "matches_member_pct": 0, "matches_shelf_pct": 99, "matches_lowest_pct": 99, "matches_none_pct": 1}])
+    rel = SP.chain_reliability(check).set_index("vendor")
+    assert rel.loc["Woolworths", "use_history"] and rel.loc["Woolworths", "best_match"] == "lowest"
+    assert not rel.loc["Fresh Choice", "use_history"] and "needs 90%" in rel.loc["Fresh Choice", "why"]
+    assert not rel.loc[SP.UNLISTED, "use_history"]
+    # if Fresh Choice's history improves, it's included automatically
+    better = check.copy()
+    better.loc[1, ["matches_lowest_pct", "matches_none_pct"]] = [95.0, 3.0]
+    assert SP.chain_reliability(better).set_index("vendor").loc["Fresh Choice", "use_history"]
+    log = SP.log_reliability(rel.reset_index(), settings, "t", "2026-11-23")
+    SP.log_reliability(rel.reset_index(), settings, "t", "2026-11-24")
+    assert len(pd.read_csv(log)) == 6                      # a running history, two runs of three chains
+
+
+def test_monthly_story_and_headline(settings, tmp_path):
+    run_snapshot(settings, day="2026-11-23")
+    folder = tmp_path / "hist"
+    days = pd.date_range("2026-01-01", "2026-03-30", freq="D")     # 18:00 UTC = next day in NZ
+    _write_history(folder, 1, [(f"{d.date()} 18:00:00+00", 1, 400 if d.month == 1 else 500) for d in days])
+    SP.build_spells(settings, folder, "m")
+    m = SP.monthly_chain_prices(settings, "m", 1)
+    assert list(m.typical) == [4.0, 5.0, 5.0] and set(m.columns) == {"month", "vendor", "typical", "low", "high"}
+    assert SP.headline(m) == "Typical price $4.00 in Jan 2026 → $5.00 in Mar 2026 (+25%)"
+    assert SP.monthly_chain_prices(settings, "m", 1, vendors=["New World"]).empty

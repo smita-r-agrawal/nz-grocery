@@ -12,7 +12,8 @@ When the price changes, or the product disappears for more than a week, a new ro
 
 Where: `processed/price_spells/<name>/part-*.parquet` (e.g. `staples_v1`).
 Built by: `nzgrocery.analysis.spells.build_spells` from the raw history files. Rebuilt from scratch each time.
-Read it with: `spells_relation(s, "staples_v1")` in DuckDB, or `daily_prices()` to turn it back into days.
+Read it with: `spells_relation(s, "staples_v5")` in DuckDB, `daily_prices()` to turn it back into days, or
+`monthly_chain_prices()` for a clean chart (typical price and usual range per chain and month).
 
 Example:
 
@@ -39,11 +40,15 @@ Example:
 | `is_current` | True if this spell runs to the latest day in the data. |
 | `product_name`, `brand`, `size`, `staple_group`, `aisle` | Product labels (from the staples list when built from it). |
 | `store_name`, `vendor`, `retailer_group` | Store labels. `vendor` is the chain (e.g. New World); `retailer_group` is the company (Foodstuffs, Woolworths NZ, The Warehouse). |
+| | Stores in the history that aren't in today's store list (most likely closed) have `vendor` = "closed or unlisted store". They're left out of per-chain results. |
 
 Things to know:
-- **Which price is it?** The history holds one price per day. `check_against_snapshot()` compares it with my
-  own snapshots (regular, special, member, shelf) so I know which one it follows. Record the answer here
-  once checked.
+- **Which price is it?** For Woolworths, New World and PAK'nSAVE the history is **the lowest price each day,
+  including loyalty-card (member) prices** (check on 23 Nov 2026: 97–98% match). For Fresh Choice and Super Value
+  it matched no shelf price about a third of the time.
+- **Which chains are used?** The data decides each run: a chain's history is used if it matches one shelf price at
+  least 90% of the time and none at most 10% (`chain_reliability`). Every run is logged in
+  `analysis/history_reliability_log.csv`. See `docs/decision_log.md`.
 - **A temporary drop is a price pattern, not a reason.** It looks like a special, but the data doesn't say why.
   Describe it neutrally ("dropped 25% for 7 days"); never call a price fake or misleading.
 - **Gaps** can mean out of stock, delisted, or simply not collected that day. Treat them as unknown.

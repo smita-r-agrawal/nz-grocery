@@ -30,6 +30,16 @@ from ..sources import grocer
 from .daily_changes import MAX_SANE_CENTS
 
 
+# History can include stores that are no longer in grocer.nz's store list (most likely closed).
+# Their prices are kept, under this label, and left out of per-chain results (decision log, 28 Nov 2026).
+UNLISTED = "closed or unlisted store"
+
+# A chain's history is used only if it matches the shelf well enough on the check day (decision log, 28 Nov 2026).
+# Not a fixed list of chains: the data decides, every run.
+MIN_MATCH_PCT = 90.0
+MAX_NONE_PCT = 10.0
+
+
 def spells_dir(s: Settings, name: str) -> Path:
     return s.root / "processed" / "price_spells" / name
 
@@ -92,11 +102,20 @@ def build_spells(s: Settings, history_folder: Path, name: str, products: pd.Data
     """Turn the history files in `history_folder` into a spells table called `name`.
 
     products: optional table with product_id plus any of name, brand, size, staple_group, aisle
-              (e.g. the staples list), joined on so the table is readable on its own.
+              (e.g. the staples list), joined on so the table is readable on its own. When given, ONLY
+              those products are used, even if the folder holds files for others (e.g. from an earlier list).
     base_day: a saved day whose base file names the stores (default: the newest one saved).
     Rebuilds from scratch each time: raw files are the source of truth.
     """
     files = sorted(Path(history_folder).glob("price_history_*.parquet"))
+    if products is not None and "product_id" in products.columns:
+        # only the products on the list: the folder can also hold files from earlier lists
+        wanted = {int(p) for p in products.product_id}
+        found = {int(f.stem.rsplit("_", 1)[1]) for f in files}
+        files = [f for f in files if int(f.stem.rsplit("_", 1)[1]) in wanted]
+        missing = wanted - found
+        print(f"Using {len(files)} of the history files for the {len(wanted)} products on the list"
+              + (f" ({len(missing)} not downloaded yet: run the download step again)" if missing else ""))
     if not files:
         raise FileNotFoundError(f"No history files in {history_folder}")
     out = spells_dir(s, name)
@@ -105,8 +124,9 @@ def build_spells(s: Settings, history_folder: Path, name: str, products: pd.Data
 
     con = duckdb.connect()
     con.execute(f"set temp_directory = '{Path(s.temp_dir).as_posix()}/duckdb_spill'").fetchall()
+    file_list = ", ".join(f"'{f.as_posix()}'" for f in files)
     latest = con.execute(f"""select max(timezone('Pacific/Auckland', updated_at)::date)::varchar
-        from read_parquet('{(Path(history_folder) / 'price_history_*.parquet').as_posix()}')""").fetchall()[0][0]
+        from read_parquet([{file_list}])""").fetchall()[0][0]
 
     # labels: stores from a base file, products from the list given
     base_days = sorted(p.parent.name for p in (s.root / "raw").glob(f"*/{grocer.BASE_FILE}"))
@@ -131,7 +151,10 @@ def build_spells(s: Settings, history_folder: Path, name: str, products: pd.Data
     for i in range(0, len(files), batch_size):
         part = out / f"part-{i // batch_size:03d}.parquet"
         con.execute(f"""
-            copy (select sp.*, {pcols + ', ' if pcols else ''}st.store_name, st.vendor, st.retailer_group
+            copy (select sp.*, {pcols + ', ' if pcols else ''}
+                         coalesce(st.store_name, 'store ' || sp.store_id::varchar) as store_name,
+                         coalesce(st.vendor, '{UNLISTED}') as vendor,
+                         coalesce(st.retailer_group, '{UNLISTED}') as retailer_group
                   from ({_spells_sql(files[i:i + batch_size], latest, max_gap_days, temporary_max_days)}) sp
                   left join product_info p using (product_id)
                   left join store_info st using (store_id)
@@ -182,6 +205,66 @@ def check_against_snapshot(s: Settings, name: str, day: str, carry_current: bool
                                     then 1 else 0 end), 1) as matches_none_pct
         from h join p using (store_id, product_id)
         group by vendor order by compared desc""").df()
+
+
+def chain_reliability(check: pd.DataFrame, min_match: float = MIN_MATCH_PCT,
+                      max_none: float = MAX_NONE_PCT) -> pd.DataFrame:
+    """Which chains' history can be trusted, decided by the data in `check` (from check_against_snapshot).
+
+    A chain is reliable when its history matches one of the shelf prices at least `min_match` % of the time
+    and matches none of them at most `max_none` % of the time. Stores no longer listed are never a chain.
+    """
+    cols = ["matches_regular_pct", "matches_special_pct", "matches_member_pct", "matches_shelf_pct",
+            "matches_lowest_pct"]
+    rows = []
+    for _, r in check.iterrows():
+        best = max(cols, key=lambda c: r[c])
+        ok = r["vendor"] != UNLISTED and r[best] >= min_match and r["matches_none_pct"] <= max_none
+        why = (f"history matches the {best.replace('matches_', '').replace('_pct', '')} price {r[best]:g}% of the time"
+               if ok else f"best match {r[best]:g}% (needs {min_match:g}%), no match {r['matches_none_pct']:g}% "
+                          f"(allowed {max_none:g}%)")
+        rows.append({"vendor": r["vendor"], "compared": r["compared"], "best_match": best.replace("matches_", "")
+                     .replace("_pct", ""), "best_match_pct": r[best], "none_pct": r["matches_none_pct"],
+                     "use_history": bool(ok), "why": why})
+    return pd.DataFrame(rows)
+
+
+def log_reliability(rel: pd.DataFrame, s: Settings, name: str, check_day: str) -> Path:
+    """Add this run's chain decisions to a running log, so we can see when a chain's history becomes usable."""
+    from datetime import datetime
+    from ..config import NZ_TZ
+    out = s.root / "analysis" / "history_reliability_log.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    row = rel.assign(table=name, check_day=check_day, logged_at_nz=datetime.now(NZ_TZ).strftime("%Y-%m-%d %H:%M"))
+    row.to_csv(out, mode="a", header=not out.exists(), index=False)
+    return out
+
+
+def monthly_chain_prices(s: Settings, name: str, product_id: int, start: str | None = None,
+                         vendors=None) -> pd.DataFrame:
+    """For clean charts: per chain and month, the typical price (median) and the usual range (25th-75th
+    percentile) across stores and days, in dollars. One row per chain and month."""
+    d = daily_prices(s, name, [product_id], start=start)
+    if vendors is not None:
+        d = d[d.vendor.isin(list(vendors))]
+    d = d[d.vendor != UNLISTED]
+    if d.empty:
+        return pd.DataFrame(columns=["month", "vendor", "typical", "low", "high"])
+    d["month"] = d.day.dt.to_period("M").dt.to_timestamp()
+    g = d.groupby(["month", "vendor"]).price_cent
+    out = pd.DataFrame({"typical": g.median(), "low": g.quantile(0.25), "high": g.quantile(0.75)}).div(100)
+    return out.reset_index()
+
+
+def headline(monthly: pd.DataFrame) -> str:
+    """One sentence for a chart title: typical price across chains, first month vs latest month."""
+    if monthly.empty:
+        return "No price history for this product"
+    by_month = monthly.groupby("month").typical.median()
+    first, last = by_month.iloc[0], by_month.iloc[-1]
+    change = 100 * (last - first) / first
+    return (f"Typical price ${first:.2f} in {by_month.index[0]:%b %Y} → ${last:.2f} in {by_month.index[-1]:%b %Y} "
+            f"({change:+.0f}%)")
 
 
 def daily_prices(s: Settings, name: str, product_ids, start: str | None = None, end: str | None = None) -> pd.DataFrame:

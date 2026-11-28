@@ -63,12 +63,13 @@ def windows_table() -> pd.DataFrame:
 
 
 def check_specials(s: Settings, name: str, since: str | None = "2024-01-01",
-                   kinds=("temporary drop", "drop still on")) -> pd.DataFrame:
+                   kinds=("temporary drop", "drop still on"), vendors=None) -> pd.DataFrame:
     """One row per drop (a spell priced below the one before), with its usual price, savings and label.
 
     name:  the price changes table, e.g. "staples_v1".
     since: only drops starting on or after this date (the window can reach back before it).
     kinds: which drop_kind values count. Lasting cuts aren't specials, so they're left out by default.
+    vendors: only these chains (e.g. the reliable ones from spells.chain_reliability). None = all.
     """
     R = spells_relation(s, name)
     con = duckdb.connect()
@@ -84,6 +85,8 @@ def check_specials(s: Settings, name: str, since: str | None = "2024-01-01",
                + f" else {DEFAULT_WINDOW} end")
     kinds_sql = ", ".join(f"'{k}'" for k in kinds)
     since_sql = f"and valid_from >= DATE '{since}'" if since else ""
+    if vendors is not None:
+        since_sql += " and vendor in (" + ", ".join("'" + str(v).replace("'", "''") + "'" for v in vendors) + ")"
     con.execute(f"""
         create temp table drops as
         select product_id, store_id, spell_no, price_cent, valid_from, valid_to, days_long,
@@ -216,12 +219,15 @@ GLOSSARY = [
 ]
 
 
-def report(story: dict[str, pd.DataFrame], name: str) -> str:
+def report(story: dict[str, pd.DataFrame], name: str, chains_note: str = "") -> str:
     from ..discovery.report import to_markdown
     parts = [f"# Special reality check: {name}\n",
              "Is a lower price really lower than what the product usually costs? Each drop is compared with the "
              "price just before it and with the product's usual price. This describes what prices did, not why. "
              "Source: grocer.nz public data, used with permission.\n",
+             "**Prices are the lowest price each day, including loyalty-card (member) prices**: that's what the "
+             "grocer.nz history records for the big chains (checked against our own daily snapshots).\n",
+             chains_note + "\n" if chains_note else "",
              "## By chain\n", to_markdown(story["by_chain"], n=20),
              "\n## By aisle\n", to_markdown(story["by_aisle"], n=20) if len(story["by_aisle"]) else "(no aisle labels)",
              "\n## Biggest gaps between the two savings (drops that followed a rise, 3+ stores)\n",
@@ -230,13 +236,13 @@ def report(story: dict[str, pd.DataFrame], name: str) -> str:
     return "\n".join(parts) + "\n"
 
 
-def save_story(story: dict[str, pd.DataFrame], s: Settings, name: str) -> Path:
+def save_story(story: dict[str, pd.DataFrame], s: Settings, name: str, chains_note: str = "") -> Path:
     """Save the summary tables and report.md (counts and medians only, no raw data) to send or share."""
     out = s.root / "analysis" / "specials_check" / name
     out.mkdir(parents=True, exist_ok=True)
     for k, df in story.items():
         df.to_csv(out / f"{k}.csv", index=False)
-    (out / "report.md").write_text(report(story, name), encoding="utf-8")
+    (out / "report.md").write_text(report(story, name, chains_note), encoding="utf-8")
     return out
 
 

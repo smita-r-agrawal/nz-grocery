@@ -93,3 +93,12 @@ def test_weekly_specials_cycle_is_not_a_rise(settings, tmp_path):
     assert len(judged) >= 5
     assert not judged.rise_before.any()
     assert (judged.label == "below its usual price").all() and (judged.real_saving_pct == 20.0).all()
+
+
+def test_only_chosen_chains_are_checked(settings, tmp_path):
+    c = _build(settings, tmp_path)
+    assert len(SC.check_specials(settings, "t", since=None, vendors=["Woolworths"])) == len(c)
+    assert SC.check_specials(settings, "t", since=None, vendors=["New World"]).empty
+    note = "Chains left out: Fresh Choice (history doesn't match the shelf)."
+    assert note in SC.report(SC.summarise(c.reset_index(), min_stores=1), "t", note)
+    assert "including loyalty-card" in SC.report(SC.summarise(c.reset_index(), min_stores=1), "t")

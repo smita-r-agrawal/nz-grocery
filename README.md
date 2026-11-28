@@ -29,6 +29,7 @@ nz-grocery/
 │   ├── gradio_app/         (later) the web app
 │   └── mobile/             (later) notes for the phone app
 ├── docs/data_dictionary.md what every table and column means
+├── docs/decision_log.md    every decision that shapes the numbers, and why
 ├── tests/                  automatic checks: run `pytest`
 ├── pyproject.toml
 └── ARCHITECTURE.md
