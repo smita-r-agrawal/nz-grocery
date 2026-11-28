@@ -74,6 +74,22 @@ def test_categories_keep_out_look_alikes():
     assert by_both == ["Milk", "-", "-", "Cheese", "-", "Wraps & rolls"]                      # name AND category
 
 
+def test_v3_keeps_plain_staples_and_drops_processed_versions():
+    rows = [("Tegel Free Range Chicken Breast Fillets 500g", "Chicken Breasts", "Chicken"),
+            ("Chicken Nuggets Tempura 1kg Bag", "Crumbed, Marinated & Easy to Cook", "-"),
+            ("NZ Beef Rump Steak Grass Fed 250g", "BBQ Beef", "Beef, lamb & pork"),
+            ("Jack Links Beef Biltong Original", "BBQ Beef", "-"),
+            ("Surebake Active Yeast Mix 130g", "Yeast & Raising Agents", "Baking basics"),
+            ("Betty Crocker Cake Mix Vanilla", "Baking Mixes", "-"),
+            ("Sugar Substitute Stevia White Sweetener 300g", "Sugar Substitutes", "-"),
+            ("Ceres Organics Tomato Passata", "Tomatoes, Cucumber & Capsicum", "Canned tomatoes & beans"),
+            ("Fresh Tomatoes Loose", "Tomatoes, Cucumber & Capsicum", "Tomatoes & salad veg"),
+            ("Fruit Jerky Kiwifruit 100g", "Feijoa & Kiwifruit", "-"),
+            ("Kiwifruit Gold", "Feijoa & Kiwifruit", "Citrus & kiwifruit")]
+    g = match_staples(pd.Series([r[0] for r in rows]), categories=pd.Series([r[1] for r in rows])).staple_group
+    assert g.fillna("-").tolist() == [r[2] for r in rows]
+
+
 def test_popular_brand_limit_has_a_ceiling():
     rows = [{"product_id": i, "name": f"Tuna {i} 95g", "brand": "Sealord", "stores": 470 - i, "chains": 5,
              "categories": "Canned Tuna & Seafood"} for i in range(10)]

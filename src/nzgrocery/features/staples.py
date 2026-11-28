@@ -194,9 +194,40 @@ CATEGORY_RULES = {
 }
 
 
+# Extra look-alikes found in the v2 review (28 Nov 2026; the list built with these is v3): mostly processed or snack versions of fresh foods,
+# which are sold everywhere and so crowd out the plain staples. Added to each group's exclude rule.
+EXTRA_EXCLUDES = {
+    "Milk": r"breakfast drink|brekkie",
+    "Sugar": r"substitute|sweetener|stevia|monk fruit",
+    "Baking basics": r"cake mix|cupcake|frosting|\bcakes?\b",
+    "Canned tomatoes & beans": r"\bmeals?\b|snack|plate up",
+    "Canned fish": r"crackers",
+    "Chicken": r"tenders?|nuggets?|burgers?|karaage|bites|kievs?|canned|\bcan\b|mayo|meal maker|shredded|teriyaki|"
+               r"southern|louisiana|nashville|crumbed|korean|tempura|chunks",
+    "Beef, lamb & pork": r"biltong|jerky|sticks?\b|snacks?|casserole|sweet & sour|recipe base|meatballs?|turkey|kebab|"
+                         r"on the menu|honey mustard|stir ?fry",
+    "Apples & pears": r"paste|tart|\bcan\b|diced|sliced|quarters|puree|sauce",
+    "Citrus & kiwifruit": r"jerky|snack|flats",
+    "Potatoes & kumara": r"\bdip\b|gratin|roasties|mash",
+    "Onions & garlic": r"naan|roti|\bmeal\b|fine onion|powder",
+    "Tomatoes & salad veg": r"\bcan\b|canned|passata|\btin\b|wraps?|providore|thick tomato juice|in juice",
+    "Greens & brassicas": r"kimchi|\bkit\b|medley",
+    "Avocados & other fruit": r"sauce|pizza|baked|ready to eat|nibblish|snack|dessert",
+}
+# Tinned tomatoes and passata belong in the tinned group, not fresh salad veg
+EXTRA_INCLUDES = {"Canned tomatoes & beans": r"passata|cherry tomatoes \d+g can|tomatoes in thick tomato juice"}
+
+
 def _with_categories(groups: list[StapleGroup]) -> list[StapleGroup]:
     from dataclasses import replace
-    return [replace(g, categories=CATEGORY_RULES.get(g.name, g.categories)) for g in groups]
+    out = []
+    for g in groups:
+        exclude = "|".join(x for x in [g.exclude, EXTRA_EXCLUDES.get(g.name, "")] if x)
+        include = "|".join(x for x in [g.include, EXTRA_INCLUDES.get(g.name, "")] if x)
+        if g.name == "Canned tomatoes & beans":   # "cherry" used to keep fresh cherry tomatoes out; the can rule does that now
+            exclude = exclude.replace("|cherry|", "|")
+        out.append(replace(g, categories=CATEGORY_RULES.get(g.name, g.categories), exclude=exclude, include=include))
+    return out
 
 
 STAPLES = _with_categories(STAPLES)

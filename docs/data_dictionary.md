@@ -57,6 +57,8 @@ Things to know:
 
 Versions: **v1** (23 Nov) matched product names only and let in look-alikes sold everywhere (body wash, chips,
 deodorant), so it isn't used. **v2** (28 Nov) needs the name AND one of the group's grocer.nz categories.
+**v3** (28 Nov) also leaves out processed and snack versions of fresh foods (nuggets, biltong, kumara dip,
+canned fruit), sweeteners and cake mixes, and moves passata and tinned tomatoes to the tinned group. v3 is the one in use.
 
 Built by: `nzgrocery.analysis.staples.build_staples_list`. Groups and their keyword rules: `features/staples.py`.
 
